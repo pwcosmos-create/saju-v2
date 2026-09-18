@@ -295,7 +295,6 @@ export default function Home() {
     try { setFortuneResult(dailyFortune(pending)); } catch { setFortuneResult(null); }
     setTimeout(() => {
       resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      askAI();
     }, 200);
   }
 
@@ -389,7 +388,6 @@ export default function Home() {
         setResult(r);
         try { setFortuneResult(dailyFortune(r)); } catch { setFortuneResult(null); }
         setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-        askAI();
       } catch (e) {
         const msg = e instanceof Error ? e.message : '사주 계산 중 오류가 발생했습니다.';
         showFormError(setFormError, msg);
@@ -976,13 +974,10 @@ export default function Home() {
             {tab==='건강'&&<TabHealth ds={ds} />}
           </div>
 
-          {/* 1:1 대화형 실시간 AI 사주 풀이 (하이브리드 0원 스트리머) */}
+          {/* 1:1 대화형 AI 사주 맞춤 상담 (Q&A 방식) */}
           <div style={{ margin:'28px 0' }}>
             <SajuRealtimeChat
               result={result}
-              streamText={aiText}
-              isStreaming={aiLoading}
-              loadingStep={loadingStep}
               onSendAdditionalPrompt={handleAdditionalQuestion}
             />
 

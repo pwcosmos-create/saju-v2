@@ -181,11 +181,11 @@ export async function streamOnDeviceSajuFortune(
   const fullText = scriptParts.join('');
   const chars = fullText.split('');
 
-  // 실시간 타이핑 스트리밍 (10ms 간격)
+  // 고속 실시간 타이핑 스트리밍 (2~3초 내 쾌적한 완료)
   for (let i = 0; i < chars.length; i++) {
     onChunk(chars[i]);
-    if (i % 4 === 0) {
-      await new Promise((r) => setTimeout(r, 10));
+    if (i % 12 === 0) {
+      await new Promise((r) => setTimeout(r, 8));
     }
   }
 

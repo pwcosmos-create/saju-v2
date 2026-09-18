@@ -236,7 +236,7 @@ export default function Home() {
       setCalcTick(0);
       return;
     }
-    const id = setInterval(() => setCalcTick(t => t + 1), 900);
+    const id = setInterval(() => setCalcTick(t => t + 1), 350);
     return () => clearInterval(id);
   }, [loading]);
 
@@ -293,7 +293,10 @@ export default function Home() {
     setLoading(false);
     setFormError('');
     try { setFortuneResult(dailyFortune(pending)); } catch { setFortuneResult(null); }
-    setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+    setTimeout(() => {
+      resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      askAI();
+    }, 200);
   }
 
   useEffect(() => {
@@ -394,7 +397,7 @@ export default function Home() {
         setLoading(false);
         analyzeBusyRef.current = false;
       }
-    }, 600);
+    }, 1600);
   }
 
 
@@ -466,7 +469,6 @@ export default function Home() {
 
   async function askAI() {
     if (!lastResult.current || aiLoading) return;
-    if (!(await runWithTossRewardedAd())) return;
     clearAiTypingTimers();
     stopKoreanSpeech();
     void primeSpeechAudio();
@@ -980,6 +982,7 @@ export default function Home() {
               result={result}
               streamText={aiText}
               isStreaming={aiLoading}
+              loadingStep={loadingStep}
               onSendAdditionalPrompt={handleAdditionalQuestion}
             />
 

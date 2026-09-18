@@ -41,7 +41,7 @@ export async function fetchStream(prompt: string, callbacks: StreamCallbacks): P
     const base = getApiBase();
     let streamedAny = false;
 
-    // 1. 서버 Gemini 2.5 Flash / Groq 스트리밍 시도 (4초 타임아웃)
+    // 1. 서버 Gemini 2.5 Flash / Groq 스트리밍 시도 (4초 첫 응답 타임아웃)
     try {
       const endpoint = base ? `${base}/api/fortune-stream` : '/api/fortune-stream';
       const controller = new AbortController();
@@ -69,9 +69,17 @@ export async function fetchStream(prompt: string, callbacks: StreamCallbacks): P
         let buffer = '';
         let finished = false;
 
+        // 청크 수신 루프 (개별 청크 5초 타임아웃 가드)
         while (!finished) {
-          const { value, done } = await reader.read();
+          const readPromise = reader.read();
+          const timeoutPromise = new Promise<{ value?: Uint8Array; done: boolean }>((_, reject) =>
+            setTimeout(() => reject(new Error('chunk timeout')), 5000)
+          );
+
+          const { value, done } = await Promise.race([readPromise, timeoutPromise]);
           if (done) break;
+          if (!value) continue;
+
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split('\n');
           buffer = lines.pop() ?? '';
@@ -101,7 +109,7 @@ export async function fetchStream(prompt: string, callbacks: StreamCallbacks): P
         }
       }
     } catch {
-      // 서버 연결 실패/타임아웃 시 온디바이스 폴백으로 이동
+      // 서버 연결 실패/타임아웃 시 온디바이스 폴백으로 즉시 이동
     }
 
     // 2. 서버 연결 실패/오프라인 시 -> 0.05초 만에 온디바이스 실시간 지식 엔진 가동 (100% 무중단)

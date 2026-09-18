@@ -45,11 +45,13 @@ export default function SajuRealtimeChat({
   result,
   streamText,
   isStreaming,
+  loadingStep = 0,
   onSendAdditionalPrompt,
 }: {
   result: SajuResult | null;
   streamText: string;
   isStreaming: boolean;
+  loadingStep?: number;
   onSendAdditionalPrompt: (
     prompt: string,
     onChunk: (chunk: string) => void,
@@ -335,10 +337,34 @@ export default function SajuRealtimeChat({
             textAlign: 'center',
           }}>
             {[
-              { step: 1, label: '원국 판독', desc: '四柱 기운 분석', done: true },
-              { step: 2, label: '지식 매칭', desc: '젬마24 RAG', done: true },
-              { step: 3, label: '품질 검증', desc: '사주위원회 검토', done: !isStreaming || streamText.length > 100 },
-              { step: 4, label: '실시간 풀이', desc: isStreaming ? '스트리밍 중' : '풀이 완료', active: isStreaming, done: !isStreaming },
+              { 
+                step: 1, 
+                label: '원국 판독', 
+                desc: '四柱 기운 분석', 
+                done: Boolean(result), 
+                active: !result 
+              },
+              { 
+                step: 2, 
+                label: '지식 매칭', 
+                desc: '젬마24 RAG', 
+                done: Boolean(result && (streamText.length > 0 || !isStreaming)), 
+                active: Boolean(result && isStreaming && streamText.length === 0) 
+              },
+              { 
+                step: 3, 
+                label: '품질 검증', 
+                desc: '사주위원회 검토', 
+                done: Boolean(!isStreaming || streamText.length > 120), 
+                active: Boolean(isStreaming && streamText.length > 0 && streamText.length <= 120) 
+              },
+              { 
+                step: 4, 
+                label: '실시간 풀이', 
+                desc: isStreaming ? '스트리밍 중' : '풀이 완료', 
+                active: isStreaming && streamText.length > 120, 
+                done: !isStreaming && streamText.length > 0 
+              },
             ].map((st) => (
               <div
                 key={st.step}

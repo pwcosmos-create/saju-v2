@@ -43,7 +43,7 @@ export async function GET(request: Request) {
             background: 'rgba(139,111,198,0.25)', padding: '8px 24px',
             borderRadius: 100, marginBottom: 28, letterSpacing: '0.05em',
           }}>
-            ✦ 무료 사주팔자 정밀 분석
+            무료 사주팔자 정밀 분석
           </div>
 
           {/* 메인 타이틀 */}

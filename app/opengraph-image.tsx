@@ -62,7 +62,7 @@ export default async function Image() {
           marginBottom: 28,
         }}>
           <span style={{ color: '#c4a8ff', fontSize: 26, fontWeight: 700, letterSpacing: 1 }}>
-            ✦ 무료 사주팔자 정밀 분석
+            무료 사주팔자 정밀 분석
           </span>
         </div>
 

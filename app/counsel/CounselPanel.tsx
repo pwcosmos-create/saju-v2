@@ -22,8 +22,6 @@ import {
 import { isSajuWaitingMessage } from '../../core/user-messages';
 import { useCounselChat } from './use-counsel-chat';
 import { renderCounselContent } from './render-counsel-content';
-import PaymentModal from '../components/payment-modal';
-import { restorePendingCounselPurchases } from '../../lib/toss-counsel-iap';
 import { COUNSEL_IAP_MINUTES } from '../../core/counsel-iap';
 import { buildGreetingReply } from '../../core/counsel-greeting';
 
@@ -46,7 +44,6 @@ export default function CounselPanel({
   aiSummaryReady: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [purchasedMinutes, setPurchasedMinutes] = useState(0);
   const [input, setInput] = useState('');
   const [counselor] = useState(pickCounselor);
@@ -63,18 +60,6 @@ export default function CounselPanel({
     sessionStartedAt,
     purchasedMinutes || COUNSEL_IAP_MINUTES,
   );
-  useEffect(() => {
-    if (!APPS_IN_TOSS || !result) return;
-    void restorePendingCounselPurchases((total) => {
-      if (total <= 0) return;
-      setPurchasedMinutes(total);
-      setSessionStartedAt(Date.now());
-      setSessionExpired(false);
-      setTimeLeft(counselSessionLimitSecs(total));
-      setOpen(true);
-    });
-  }, [result]);
-
   /** STT 콜백에서 안전하게 호출하기 위한 ref (클로저 스테일 방지) */
   const sendVoiceRef = useRef<(text: string) => Promise<void>>(async () => { });
   const lastInputViaVoiceRef = useRef(false);
@@ -162,7 +147,7 @@ export default function CounselPanel({
 
   useEffect(() => {
     if (!aiSummaryReady) {
-      reset(); setOpen(false); setShowPaymentModal(false);
+      reset(); setOpen(false);
       setSessionStartedAt(null);
       setTimeLeft(counselSessionLimitSecs(purchasedMinutes));
       setSessionExpired(false);
@@ -246,7 +231,13 @@ export default function CounselPanel({
   }
 
   function openExtendPayment() {
-    setShowPaymentModal(true);
+    // Consultations are free. This function remains as the shared UI action
+    // for older buttons, but it never opens a payment flow.
+    setPurchasedMinutes(COUNSEL_IAP_MINUTES);
+    setSessionStartedAt(Date.now());
+    setTimeLeft(counselSessionLimitSecs(COUNSEL_IAP_MINUTES));
+    setSessionExpired(false);
+    setOpen(true);
   }
 
   function attemptCloseCounselPanel() {
@@ -256,33 +247,6 @@ export default function CounselPanel({
     setOpen(false);
   }
 
-  function handlePurchaseSuccess(_granted: number) {
-    const minutesGranted = COUNSEL_IAP_MINUTES;
-    if (open && sessionStartedAt) {
-      if (sessionExpired || timeLeft <= 0) {
-        setSessionStartedAt(Date.now());
-        setPurchasedMinutes(minutesGranted);
-        setTimeLeft(counselSessionLimitSecs(minutesGranted));
-      } else {
-        const nextMinutes = (purchasedMinutes || COUNSEL_IAP_MINUTES) + minutesGranted;
-        setPurchasedMinutes(nextMinutes);
-        setTimeLeft(Math.max(
-          0,
-          Math.floor((sessionStartedAt + counselSessionLimitMs(nextMinutes) - Date.now()) / 1000),
-        ));
-      }
-      setSessionExpired(false);
-    } else {
-      setPurchasedMinutes(minutesGranted);
-      setSessionStartedAt(Date.now());
-      setSessionExpired(false);
-      setTimeLeft(counselSessionLimitSecs(minutesGranted));
-      setOpen(true);
-    }
-    setShowPaymentModal(false);
-  }
-
-  const paymentMode = sessionStartedAt ? 'extend' : 'purchase';
   const GOLD = '#e8c97e';
   const PURPLE = '#8b6fc6';
   const panelBg = '#0e0b1c';
@@ -744,12 +708,6 @@ export default function CounselPanel({
   return (
     <>
       {open && Panel}
-      <PaymentModal
-        open={showPaymentModal}
-        mode={paymentMode}
-        onClose={() => setShowPaymentModal(false)}
-        onSuccess={handlePurchaseSuccess}
-      />
     </>
   );
 }

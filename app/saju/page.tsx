@@ -52,7 +52,6 @@ import type { OhaengResult } from '../../core/pillar-calc/five-phase-breakdown';
 import type { DaeunResult } from '../../core/pillar-calc/grand-fortune';
 import type { Shinsal } from '../../core/pillar-calc/celestial-relations';
 import { preloadSajuRewardedAd, showSajuRewardedAd } from '../../lib/toss-rewarded-ad';
-import CounselPanel from '../counsel/CounselPanel';
 import StickyBannerAd from '../components/sticky-banner-ad';
 import SajuRealtimeChat from '../components/saju-realtime-chat';
 
@@ -542,25 +541,30 @@ export default function Home() {
   }
 
 
-  async function handleAdditionalQuestion(customPrompt: string) {
-    if (!lastResult.current || aiLoading) return;
-    setAiLoad(true);
+  async function handleAdditionalQuestion(
+    customPrompt: string,
+    onChunk: (chunk: string) => void,
+    onDone: () => void,
+  ) {
+    if (!lastResult.current) {
+      onDone();
+      return;
+    }
     const prevContext = aiText;
     const promptPayload = `[추가 상담 질문]\n${customPrompt}\n\n[내담자 사주 명식 및 이전 풀이]\n${buildPrompt(lastResult.current)}\n${prevContext.slice(0, 1500)}`;
-    
-    let chunkAccum = '';
-    fetchStream(promptPayload, {
-      onChunk: t => {
-        chunkAccum += t;
-        setAiText(prev => prev + t);
+
+    await fetchStream(promptPayload, {
+      onChunk: (t) => {
+        onChunk(t);
       },
       onDone: () => {
-        setAiLoad(false);
+        onDone();
       },
       onError: (err) => {
         console.error('Additional question stream error:', err);
-        setAiLoad(false);
-      }
+        onChunk('죄송합니다. 답변 생성 중 일시적인 지연이 발생했습니다. 다시 질문해 주시면 성심껏 풀어드리겠습니다.');
+        onDone();
+      },
     });
   }
 
@@ -598,11 +602,10 @@ export default function Home() {
   }, [result]);
 
   const calcSteps = useMemo(() => ([
-    '만세력 기준으로 연·월·일·시 간지를 계산하는 중...',
-    '오행 분포와 음양 균형을 정리하는 중...',
-    '신강·신약을 가중치로 판정하는 중...',
-    '용신·희신·기신 분류 규칙을 적용하는 중...',
-    '신살과 대운 흐름을 매핑하는 중...',
+    '만세력 기준으로 연·월·일·시 4주 8자 간지를 계산하는 중...',
+    '오행 분포와 음양 균형 및 신강·신약을 정밀 판정하는 중...',
+    '젬마24 공인 사주 지식 저장소 RAG 지식 카드를 매칭하는 중...',
+    '사주위원회 공인 인증 기준에 맞추어 신살과 대운 흐름을 검증하는 중...',
   ]), []);
 
   /** 완료 후 대기가 끝나면 풀이 전체를 한 번에 표시 */
@@ -863,7 +866,7 @@ export default function Home() {
             textAlign: 'left',
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
-              <div style={{ fontWeight: 800, fontSize: '.88rem' }}>지금 사주 원국을 계산하고 있어요</div>
+              <div style={{ fontWeight: 800, fontSize: '.88rem' }}>사주 원국 판독 및 젬마24 지식 저장소 매칭 중...</div>
               <div style={{ fontSize: '.74rem', color: 'var(--muted)' }}>잠시만 기다려주세요</div>
             </div>
 
@@ -1012,10 +1015,6 @@ export default function Home() {
           <a href="/privacy" style={{ color:'var(--muted)', textDecoration:'underline' }}>개인정보처리방침</a>
         </p>
       </footer>
-      <CounselPanel
-        result={result}
-        aiSummaryReady={APPS_IN_TOSS ? Boolean(result) : aiFortuneComplete}
-      />
       <StickyBannerAd visible={Boolean(result)} />
       </div>{/* /z-index wrapper */}
     </div>

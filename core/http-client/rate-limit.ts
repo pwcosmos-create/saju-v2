@@ -5,7 +5,13 @@ export function makeRateLimiter(maxCount: number, windowMs: number) {
   return function check(ip: string): boolean {
     const now = Date.now();
     const entry = map.get(ip);
-    if (!entry || now > entry.reset) {
+    if (!entry && map.size >= 10_000) {
+      for (const [key, value] of map) {
+        if (now >= value.reset) map.delete(key);
+      }
+      if (map.size >= 10_000) return false;
+    }
+    if (!entry || now >= entry.reset) {
       map.set(ip, { count: 1, reset: now + windowMs });
       return true;
     }

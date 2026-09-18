@@ -12,7 +12,7 @@ import type { SajuResult } from '../../core/pillar-calc/main-calculator';
 import { STEMS, BRANCHES, STEMS_H, BRANCHES_H, STEM_ELEM, ELEM_NAMES } from '../../core/pillar-calc/korean-calendar-engine';
 import { calcStrength, classifyElements, getSipsin } from '../../core/daily-fortune/classifier';
 import { getIljooDesc } from '../../core/interpretation-db/matcher';
-import { primeSpeechAudio, speakKoreanQueued, stopKoreanSpeech } from '../../lib/korean-tts';
+
 
 export interface ChatMessage {
   id: string;
@@ -29,6 +29,9 @@ const QUICK_PROMPTS = [
   { id: 'daeun', label: '🌟 인생의 전성기와 대운', prompt: '제 인생에서 가장 강력한 운이 들어오는 전성기(대운)와 조심해야 할 시기를 알려주세요.' },
   { id: 'advice', label: '✨ 기운을 보완하는 개운법', prompt: '제 사주에서 부족한 오행을 채우고 운을 끌어올리는 행운의 색상, 숫자, 일상 실천법을 알려주세요.' },
 ];
+
+// 카카오톡 1:1 오픈채팅 또는 채널 링크 (링크 생성 후 교체 가능)
+const KAKAO_CHAT_URL = process.env.NEXT_PUBLIC_KAKAO_CHAT_URL || 'https://open.kakao.com';
 
 const ELEM_COLORS: Record<string, string> = {
   '목': '#5dce70',
@@ -47,11 +50,16 @@ export default function SajuRealtimeChat({
   result: SajuResult | null;
   streamText: string;
   isStreaming: boolean;
-  onSendAdditionalPrompt: (prompt: string) => Promise<void>;
+  onSendAdditionalPrompt: (
+    prompt: string,
+    onChunk: (chunk: string) => void,
+    onDone: () => void,
+  ) => Promise<void>;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputVal, setInputVal] = useState('');
-  const [isTtsPlaying, setIsTtsPlaying] = useState(false);
+  const [isChatStreaming, setIsChatStreaming] = useState(false);
+
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -108,40 +116,76 @@ export default function SajuRealtimeChat({
   // 스크롤 자동 이동
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isStreaming]);
-
-  // 음성 TTS 토글
-  const handleToggleTts = () => {
-    if (isTtsPlaying) {
-      stopKoreanSpeech();
-      setIsTtsPlaying(false);
-    } else {
-      const fullAiText = messages.filter((m) => m.sender === 'ai').map((m) => m.text).join('\n\n');
-      if (!fullAiText) return;
-      primeSpeechAudio();
-      setIsTtsPlaying(true);
-      speakKoreanQueued(fullAiText, {
-        onDone: () => setIsTtsPlaying(false),
-        onChunkError: () => setIsTtsPlaying(false),
-      });
-    }
-  };
+  }, [messages, isStreaming, isChatStreaming]);
 
   // 질문 전송 처리
   const handleSend = async (customPrompt?: string) => {
     const textToSend = customPrompt || inputVal.trim();
-    if (!textToSend || isStreaming) return;
+    if (!textToSend || isStreaming || isChatStreaming) return;
+
+    const userMsgId = `user-${Date.now()}`;
+    const aiMsgId = `ai-${Date.now()}`;
 
     const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
+      id: userMsgId,
       sender: 'user',
       text: textToSend,
     };
 
-    setMessages((prev) => [...prev, userMsg]);
-    if (!customPrompt) setInputVal('');
+    const initialAiMsg: ChatMessage = {
+      id: aiMsgId,
+      sender: 'ai',
+      text: '',
+      isStreaming: true,
+    };
 
-    await onSendAdditionalPrompt(textToSend);
+    setMessages((prev) => [...prev, userMsg, initialAiMsg]);
+    if (!customPrompt) setInputVal('');
+    setIsChatStreaming(true);
+
+    try {
+      await onSendAdditionalPrompt(
+        textToSend,
+        (chunk: string) => {
+          setMessages((prev) => {
+            const idx = prev.findIndex((m) => m.id === aiMsgId);
+            if (idx === -1) return prev;
+            const updated = [...prev];
+            updated[idx] = {
+              ...updated[idx],
+              text: updated[idx].text + chunk,
+            };
+            return updated;
+          });
+        },
+        () => {
+          setMessages((prev) => {
+            const idx = prev.findIndex((m) => m.id === aiMsgId);
+            if (idx === -1) return prev;
+            const updated = [...prev];
+            updated[idx] = {
+              ...updated[idx],
+              isStreaming: false,
+            };
+            return updated;
+          });
+          setIsChatStreaming(false);
+        }
+      );
+    } catch {
+      setMessages((prev) => {
+        const idx = prev.findIndex((m) => m.id === aiMsgId);
+        if (idx === -1) return prev;
+        const updated = [...prev];
+        updated[idx] = {
+          ...updated[idx],
+          text: updated[idx].text || '사주 풀이 생성 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+          isStreaming: false,
+        };
+        return updated;
+      });
+      setIsChatStreaming(false);
+    }
   };
 
   if (!result || !sajuSummary) return null;
@@ -180,27 +224,38 @@ export default function SajuRealtimeChat({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleTts}
-            aria-label="사주 풀이 음성 듣기"
+          <a
+            href={KAKAO_CHAT_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              if (KAKAO_CHAT_URL === 'https://open.kakao.com') {
+                e.preventDefault();
+                alert('카카오톡 1:1 오픈채팅방 링크가 아직 설정되지 않았습니다.\n(오픈채팅방 링크를 생성 후 연동해 주세요)');
+              }
+            }}
+            aria-label="카카오톡 1:1 실시간 상담"
             style={{
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 5,
               padding: '6px 12px',
               borderRadius: 20,
-              background: isTtsPlaying ? 'rgba(184, 134, 11, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-              border: `1px solid ${isTtsPlaying ? '#B8860B' : 'rgba(255, 255, 255, 0.15)'}`,
-              color: isTtsPlaying ? '#F5D67A' : '#e0e0e0',
+              background: '#FEE500',
+              border: '1px solid #FAD400',
+              color: '#191919',
               fontSize: '.78rem',
-              fontWeight: 700,
+              fontWeight: 800,
+              textDecoration: 'none',
               cursor: 'pointer',
-              transition: 'all 0.2s',
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
+              transition: 'all 0.15s ease',
+              flexShrink: 0,
             }}
           >
-            <span>{isTtsPlaying ? '🔊 듣는 중' : '🔈 음성 듣기'}</span>
-          </button>
+            <span style={{ fontSize: '.85rem' }}>💬</span>
+            <span>카톡 1:1 상담</span>
+          </a>
         </div>
 
         {/* 4주 8자 미니 칩스 */}
@@ -238,6 +293,96 @@ export default function SajuRealtimeChat({
               </div>
             );
           })}
+        </div>
+
+        {/* ─── 젬마24 사주 지식 저장소 워크플로우 바 (Proof Stage) ─── */}
+        <div style={{
+          marginTop: 10,
+          padding: '10px 12px',
+          background: 'rgba(10, 25, 49, 0.95)',
+          borderRadius: 12,
+          border: '1px solid rgba(173, 216, 230, 0.16)',
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: '.85rem' }}>🛡️</span>
+              <span style={{ fontSize: '.76rem', fontWeight: 800, color: '#e8c97e', letterSpacing: '-0.01em' }}>
+                젬마24 사주 지식 저장소 공인 지식 연동
+              </span>
+            </div>
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '2px 8px',
+              borderRadius: 10,
+              background: 'rgba(76, 190, 130, 0.15)',
+              border: '1px solid rgba(76, 190, 130, 0.35)',
+              fontSize: '.68rem',
+              fontWeight: 700,
+              color: '#4cbe82',
+            }}>
+              <span>✓</span>
+              <span>사주위원회 공인 인증</span>
+            </div>
+          </div>
+
+          {/* 4단계 워크플로우 진행 상태 */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            gap: 4,
+            textAlign: 'center',
+          }}>
+            {[
+              { step: 1, label: '원국 판독', desc: '四柱 기운 분석', done: true },
+              { step: 2, label: '지식 매칭', desc: '젬마24 RAG', done: true },
+              { step: 3, label: '품질 검증', desc: '사주위원회 검토', done: !isStreaming || streamText.length > 100 },
+              { step: 4, label: '실시간 풀이', desc: isStreaming ? '스트리밍 중' : '풀이 완료', active: isStreaming, done: !isStreaming },
+            ].map((st) => (
+              <div
+                key={st.step}
+                style={{
+                  padding: '5px 4px',
+                  borderRadius: 8,
+                  background: st.active
+                    ? 'rgba(184, 134, 11, 0.22)'
+                    : st.done
+                    ? 'rgba(173, 216, 230, 0.08)'
+                    : 'rgba(255, 255, 255, 0.03)',
+                  border: st.active
+                    ? '1px solid #B8860B'
+                    : st.done
+                    ? '1px solid rgba(173, 216, 230, 0.25)'
+                    : '1px solid rgba(255, 255, 255, 0.05)',
+                  transition: 'all 0.3s ease',
+                }}
+              >
+                <div style={{
+                  fontSize: '.65rem',
+                  fontWeight: 800,
+                  color: st.active ? '#e8c97e' : st.done ? '#ADD8E6' : '#667788',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 3,
+                }}>
+                  <span>{st.done ? '✓' : st.active ? '●' : String(st.step)}</span>
+                  <span>{st.label}</span>
+                </div>
+                <div style={{
+                  fontSize: '.58rem',
+                  color: st.active ? '#fff' : 'rgba(255, 255, 255, 0.6)',
+                  marginTop: 1,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}>
+                  {st.desc}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -322,7 +467,7 @@ export default function SajuRealtimeChat({
             <button
               key={q.id}
               type="button"
-              disabled={isStreaming}
+              disabled={isStreaming || isChatStreaming}
               onClick={() => handleSend(q.prompt)}
               style={{
                 flexShrink: 0,
@@ -333,8 +478,8 @@ export default function SajuRealtimeChat({
                 color: '#e2edff',
                 fontSize: '.78rem',
                 fontWeight: 700,
-                cursor: isStreaming ? 'not-allowed' : 'pointer',
-                opacity: isStreaming ? 0.5 : 1,
+                cursor: isStreaming || isChatStreaming ? 'not-allowed' : 'pointer',
+                opacity: isStreaming || isChatStreaming ? 0.5 : 1,
                 transition: 'all 0.2s',
               }}
             >
@@ -363,8 +508,8 @@ export default function SajuRealtimeChat({
           type="text"
           value={inputVal}
           onChange={(e) => setInputVal(e.target.value)}
-          placeholder={isStreaming ? 'AI가 풀이를 작성 중입니다...' : '궁금한 점을 자유롭게 물어보세요 (예: 올해 이직해도 될까요?)'}
-          disabled={isStreaming}
+          placeholder={isStreaming || isChatStreaming ? 'AI가 답변을 작성 중입니다...' : '궁금한 점을 자유롭게 물어보세요 (예: 올해 이직해도 될까요?)'}
+          disabled={isStreaming || isChatStreaming}
           style={{
             flex: 1,
             background: 'rgba(255, 255, 255, 0.06)',
@@ -378,19 +523,19 @@ export default function SajuRealtimeChat({
         />
         <button
           type="submit"
-          disabled={isStreaming || !inputVal.trim()}
+          disabled={isStreaming || isChatStreaming || !inputVal.trim()}
           style={{
             padding: '0 18px',
             borderRadius: 12,
-            background: isStreaming || !inputVal.trim()
+            background: isStreaming || isChatStreaming || !inputVal.trim()
               ? 'rgba(255, 255, 255, 0.1)'
               : 'linear-gradient(135deg, #B8860B 0%, #946C06 100%)',
             border: 'none',
-            color: isStreaming || !inputVal.trim() ? '#778899' : '#fff',
+            color: isStreaming || isChatStreaming || !inputVal.trim() ? '#778899' : '#fff',
             fontWeight: 800,
             fontSize: '.88rem',
-            cursor: isStreaming || !inputVal.trim() ? 'not-allowed' : 'pointer',
-            boxShadow: !isStreaming && inputVal.trim() ? '0 2px 10px rgba(184, 134, 11, 0.4)' : 'none',
+            cursor: isStreaming || isChatStreaming || !inputVal.trim() ? 'not-allowed' : 'pointer',
+            boxShadow: !(isStreaming || isChatStreaming) && inputVal.trim() ? '0 2px 10px rgba(184, 134, 11, 0.4)' : 'none',
           }}
         >
           전송

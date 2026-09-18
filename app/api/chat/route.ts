@@ -1,23 +1,7 @@
-import { NextRequest } from 'next/server';
-import { postConsult, type ConsultRequestBody } from '../../../core/api/consult-post';
+import { NextResponse } from 'next/server';
 
-export async function POST(req: NextRequest) {
-  const ip = req.headers.get('x-forwarded-for') ?? 'unknown';
-  let body: ConsultRequestBody;
-  try {
-    body = await req.json();
-  } catch {
-    return new Response(JSON.stringify({ error: '잘못된 요청 형식' }), { status: 400 });
-  }
-  return postConsult(ip, body);
+export async function POST() {
+  return NextResponse.json({ error: 'Interactive consultations are disabled.' }, { status: 410 });
 }
 
-export function OPTIONS() {
-  return new Response(null, {
-    headers: {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    },
-  });
-}
+export function OPTIONS() { return new Response(null, { status: 204 }); }

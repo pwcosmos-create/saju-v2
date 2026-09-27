@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 /**
  * AI Saju Analytics Platform - v2.0.3
  * 
@@ -9,13 +9,14 @@
  */
 
 import Link from 'next/link';
+import { openURL } from '@apps-in-toss/web-framework';
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { SiteNav } from '../site-chrome';
 import { calculate, SajuResult } from '../../core/pillar-calc/main-calculator';
 import { readSajuFormFromDom, readInitialSajuForm } from '../../lib/toss-form-read';
 import { consumePendingResult, consumePendingForm } from '../../lib/toss-standalone-analyze';
 import { primeSpeechAudio, speakKoreanQueued, stopKoreanSpeech } from '../../lib/korean-tts';
-import { tossTts } from '../../lib/toss-http';
+import { tossSajuCounsel, tossTts } from '../../lib/toss-http';
 import { playServerTtsAudio } from '../../lib/server-tts-playback';
 import {
   buildNaturalTtsUnits,
@@ -31,7 +32,8 @@ import {
   IJ60_DESC, KEYWORDS_BY_STEM, SCORES_BY_STEM,
   JOBS_BY_STEM, F2026_BY_STEM, getIljooDesc,
 } from '../../core/interpretation-db/matcher';
-import { buildPrompt } from '../../core/ai-templates/blueprints';
+import { buildPrompt, buildCounselContext } from '../../core/ai-templates/blueprints';
+import { QuickCounselHistory } from '../../lib/quick-counsel-history';
 import {
   fortuneSectionNumberedLabel,
   fortuneSectionSortIndex,
@@ -51,7 +53,8 @@ import type { MonthlyBrief } from '../../core/daily-fortune/monthly-brief';
 import type { OhaengResult } from '../../core/pillar-calc/five-phase-breakdown';
 import type { DaeunResult } from '../../core/pillar-calc/grand-fortune';
 import type { Shinsal } from '../../core/pillar-calc/celestial-relations';
-import { preloadSajuRewardedAd, showSajuRewardedAd } from '../../lib/toss-rewarded-ad';
+import { preloadSajuRewardedAd } from '../../lib/toss-rewarded-ad';
+import { logTossClick } from '../../lib/toss-analytics';
 import StickyBannerAd from '../components/sticky-banner-ad';
 import SajuRealtimeChat from '../components/saju-realtime-chat';
 
@@ -64,6 +67,10 @@ if (typeof window !== 'undefined') {
 
 const THIS_YEAR = new Date().getFullYear();
 const APPS_IN_TOSS = true; // 토스 미니앱 전용으로 상시 켜짐
+/** 결과 화면에서 바로 물어보기 상담을 제공한다. */
+const ENABLE_QUICK_QUESTION_CHAT = true;
+const PRIVACY_HREF = APPS_IN_TOSS ? 'privacy/index.html' : '/privacy';
+const TERMS_HREF = APPS_IN_TOSS ? 'terms/index.html' : '/terms';
 
 function initTossFormValue<T>(pick: (f: NonNullable<ReturnType<typeof readInitialSajuForm>>) => T, fallback: T): T {
   if (typeof window === 'undefined' || !APPS_IN_TOSS) return fallback;
@@ -182,23 +189,16 @@ export default function Home() {
   const [comment,  setComment]  = useState('');
   const [copied,        setCopied]        = useState(false);
   const [formError,     setFormError]     = useState('');
-  const [adGateOpen,   setAdGateOpen]   = useState(false);
   const lastResult = useRef<SajuResult | null>(null);
+  const counselHistoryRef = useRef(new QuickCounselHistory());
+  useLayoutEffect(() => {
+    counselHistoryRef.current.reset();
+  }, [result]);
   const aiTypeTimerRef = useRef<number | null>(null);
   const aiSpeakDelayRef = useRef<number | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const doAnalyzeRef = useRef<() => void>(() => {});
   const analyzeBusyRef = useRef(false);
-
-  async function runWithTossRewardedAd(): Promise<boolean> {
-    if (!APPS_IN_TOSS) return true;
-    try {
-      await showSajuRewardedAd();
-    } catch (err) {
-      console.warn('Toss rewarded ad failed or closed:', err);
-    }
-    return true;
-  }
 
   useEffect(() => {
     doAnalyzeRef.current = doAnalyze;
@@ -368,10 +368,7 @@ export default function Home() {
         return;
       }
     }
-    if (!(await runWithTossRewardedAd())) {
-      analyzeBusyRef.current = false;
-      return;
-    }
+    logTossClick('saju_analysis_start');
     save();
     setLoading(true);
     setResult(null);
@@ -386,6 +383,7 @@ export default function Home() {
         const r = calculate({ year: sy, month: sm, day: sd, hourTotalMin: parseInt(hStr, 10), gender: g });
         lastResult.current = r;
         setResult(r);
+        logTossClick('saju_analysis_complete');
         try { setFortuneResult(dailyFortune(r)); } catch { setFortuneResult(null); }
         setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
       } catch (e) {
@@ -531,11 +529,11 @@ export default function Home() {
         console.error('AI Stream Error:', err);
         const errMsg = err.message || '';
         const msg = fullText.trim()
-          ? fullText
+          ? `${fullText}\n\n응답 연결이 끊겨 풀이가 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.`
           : errMsg.includes('초과') || errMsg.includes('혼잡')
             ? 'AI 사주 풀이를 준비 중입니다. 잠시 후 다시 시도해 주세요.'
             : 'AI 사주 풀이를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.';
-        finishAi(msg, Boolean(fullText.trim()));
+        finishAi(msg, false);
       },
     });
   }
@@ -546,26 +544,28 @@ export default function Home() {
     onChunk: (chunk: string) => void,
     onDone: () => void,
   ) {
-    if (!lastResult.current) {
+    const currentResult = lastResult.current;
+    if (!currentResult) {
       onDone();
       return;
     }
-    const prevContext = aiText;
-    const promptPayload = `[추가 상담 질문]\n${customPrompt}\n\n[내담자 사주 명식 및 이전 풀이]\n${buildPrompt(lastResult.current)}\n${prevContext.slice(0, 1500)}`;
-
-    await fetchStream(promptPayload, {
-      onChunk: (t) => {
-        onChunk(t);
-      },
-      onDone: () => {
-        onDone();
-      },
-      onError: (err) => {
-        console.error('Additional question stream error:', err);
-        onChunk('죄송합니다. 답변 생성 중 일시적인 지연이 발생했습니다. 다시 질문해 주시면 성심껏 풀어드리겠습니다.');
-        onDone();
-      },
+    const turn = counselHistoryRef.current.begin(customPrompt);
+    const reply = await tossSajuCounsel({
+      messages: turn.messages.map((message, index) => index === turn.messages.length - 1 ? {
+        ...message,
+        content: `${message.content}\n\n[답변 형식]\n이전 질문·답변을 참고해 생략된 주제와 지시 대상을 이해하세요. 새 주제를 물으면 이번 질문을 우선하고, 문맥이 불명확하면 짧게 되물으세요. 이전 답변 전체를 반복하지 마세요.\n반드시 질문·답변 형식으로 작성하세요. 첫 문단은 "질문: " 뒤에 사용자가 물은 내용을 한 줄로 요약하세요. 사용자가 묻지 않은 질문을 만들지 마세요.\n빈 줄 다음에 "답변: "으로 시작하고, 명식에 근거한 핵심 해석을 2문장으로 답하세요. 다시 빈 줄을 넣고 구체적인 실천 조언과 주의할 점을 2~3문장으로 이어 쓰세요. 별도의 소제목은 넣지 마세요.\n질문을 포함해 전체 300~450자 안팎으로 짧게 작성하세요. 인사, 한자·전문용어의 긴 설명, 맺음 인사는 생략하고, 마지막 문장까지 완결해 주세요.`,
+      } : message),
+      sajuContext: buildCounselContext(currentResult),
+      chatMode: 'single',
     });
+    if (lastResult.current !== currentResult) return;
+    if (!reply.ok) {
+      throw new Error(reply.error);
+    }
+    if (!reply.content.trim()) throw new Error('답변이 비어 있습니다. 다시 질문해 주세요.');
+    if (!counselHistoryRef.current.complete(turn, reply.content)) return;
+    onChunk(reply.content);
+    onDone();
   }
 
   const waitFacts = useMemo(() => {
@@ -976,10 +976,12 @@ export default function Home() {
 
           {/* 1:1 대화형 AI 사주 맞춤 상담 (Q&A 방식) */}
           <div style={{ margin:'28px 0' }}>
-            <SajuRealtimeChat
-              result={result}
-              onSendAdditionalPrompt={handleAdditionalQuestion}
-            />
+            {ENABLE_QUICK_QUESTION_CHAT && (
+              <SajuRealtimeChat
+                result={result}
+                onSendAdditionalPrompt={handleAdditionalQuestion}
+              />
+            )}
 
             {showFb&&!fbDone&&(
               <div style={{ marginTop:20, padding:'16px 20px', background:'rgba(255,255,255,.03)', borderRadius:14, border:'1px solid rgba(255,255,255,.07)' }}>
@@ -1003,14 +1005,28 @@ export default function Home() {
       <footer className="saju-page-footer" style={{ textAlign:'center', paddingTop:36, paddingLeft:20, paddingRight:20, color:'var(--muted)', fontSize:'.78rem', borderTop:'1px solid var(--border)', marginTop:40 }}>
         <p>사주팔자 무료 정밀 분석 | 본 결과는 전통 동양 철학 기반 참고용 정보입니다.</p>
         <p style={{ marginTop:8, fontSize:'.72rem', opacity:.6 }}>
-          이 서비스는{' '}
-          <a href="https://github.com/rath/orrery" target="_blank" rel="noopener noreferrer"
-            style={{ color:'var(--muted)', textDecoration:'underline' }}>@orrery/core (AGPL-3.0)</a>
-          를 사용합니다.{' '}
-          <a href="https://github.com/pwcosmos-create/saju-v2" target="_blank" rel="noopener noreferrer"
-            style={{ color:'var(--muted)', textDecoration:'underline' }}>소스코드 공개</a>
+          {!APPS_IN_TOSS && (
+            <>
+              이 서비스는{' '}
+              <a href="https://github.com/rath/orrery" target="_blank" rel="noopener noreferrer"
+                style={{ color:'var(--muted)', textDecoration:'underline' }}>@orrery/core (AGPL-3.0)</a>
+              를 사용합니다.{' '}
+              <a href="https://github.com/pwcosmos-create/saju-v2" target="_blank" rel="noopener noreferrer"
+                style={{ color:'var(--muted)', textDecoration:'underline' }}>소스코드 공개</a>
+              {' | '}
+            </>
+          )}
+          <a
+            href={PRIVACY_HREF}
+            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.com/privacy'); } }}
+            style={{ color:'var(--muted)', textDecoration:'underline' }}
+          >개인정보처리방침</a>
           {' | '}
-          <a href="/privacy" style={{ color:'var(--muted)', textDecoration:'underline' }}>개인정보처리방침</a>
+          <a
+            href={TERMS_HREF}
+            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.com/terms'); } }}
+            style={{ color:'var(--muted)', textDecoration:'underline' }}
+          >이용약관</a>
         </p>
       </footer>
       <StickyBannerAd visible={Boolean(result)} />
@@ -2092,7 +2108,7 @@ function AiRenderer({ text, loading, result }: {
             ✦
           </span>
           <span style={{ fontSize: '.95rem', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.02em' }}>
-            Gemini AI 실시간 심층 풀이
+            젬마24 지식 기반 AI 실시간 심층 풀이
           </span>
         </div>
         {loading && (

@@ -26,7 +26,7 @@ import {
   counselIntentTopicLabel,
   parseCounselTopicIntent,
 } from './parse-counsel-intent';
-import { buildTopicCounselReply } from '../daily-fortune/topic-counsel-format';
+import { buildQuickCounselReply, buildTopicCounselReply, type QuickCounselTopic } from '../daily-fortune/topic-counsel-format';
 import { isCounselGeminiOnlyMode, shouldUseCounselLlmFallback } from './counsel-llm-fallback';
 import {
   buildDayFortuneCounselReply,
@@ -196,7 +196,7 @@ function buildCardReply(
   const topic = counselIntentTopicLabel(userMessage);
   const who = counselorName ? `『${counselorName}』입니다. ` : '';
   const sections = picked.map(formatCardSection);
-  const intro = `${who}질문하신 「${topic}」에 대해 풀어 보았습니다.`;
+  const intro = `${who}질문: ${userMessage.trim()}\n\n답변: ${topic}에 대해 입력하신 사주를 바탕으로 풀어 보겠습니다.`;
 
   return [
     intro,
@@ -221,10 +221,11 @@ export async function tryCouncilCounselReply(
     compareSajuContext?: string;
     counselorName?: string;
     chatMode?: 'single' | 'compatibility';
+    quickTopic?: QuickCounselTopic;
     dailyFortune?: DailyFortuneCounselPayload | null;
   },
 ): Promise<CouncilCounselReply | null> {
-  const trimmed = userMessage.trim();
+  const trimmed = userMessage.split('\n\n[답변 형식]')[0]!.trim();
   if (!trimmed) return null;
 
   const compareSajuContext = options?.compareSajuContext ?? '';
@@ -243,6 +244,24 @@ export async function tryCouncilCounselReply(
 
   const query = buildConsultCardSearchQuery(sajuContext, trimmed, compareSajuContext);
   const passCards = searchConsultCouncilCards(query, trimmed);
+
+  if (options?.quickTopic && chatMode === 'single') {
+    const content = buildQuickCounselReply(sajuContext, counselorName, options.quickTopic);
+    if (content) {
+      const topicTitle: Record<QuickCounselTopic, RegExp> = {
+        wealth: /재물|재성|금전/,
+        career: /직업|이직|직장|사업/,
+        love: /연애|배우자|인연|궁합/,
+        daeun: /대운|전성기|세운/,
+        monthly: /월별|월운|세운/,
+        advice: /개운|용신|오행|실천/,
+      };
+      const cardCount = passCards.filter((card) =>
+        card.councilCertified !== false && topicTitle[options.quickTopic!].test(card.title),
+      ).slice(0, MAX_CARDS_IN_REPLY).length;
+      return { content, cardCount, draftCardCount: 0, mode: 'council-counsel' };
+    }
+  }
 
   const dayTarget = parseDayFortuneTarget(trimmed);
   if (dayTarget) {
@@ -361,6 +380,10 @@ export async function tryCouncilCounselReply(
   }
 
   const topicIntent = parseCounselTopicIntent(trimmed);
+  if (topicIntent?.label === '부부운세' && sajuContext.trim()) {
+    const content = buildTopicCounselReply(sajuContext, trimmed, counselorName, topicIntent);
+    if (content) return { content, cardCount: 0, draftCardCount: 0, mode: 'council-counsel' };
+  }
   const hasPersonalizedTopicCard = pickedPre.some(isPersonalizedCounselCard);
   const onlyEncyclopedia =
     pickedPre.length > 0 && pickedPre.every(isEncyclopediaCounselCard);

@@ -3,7 +3,7 @@
  * StickyBannerAd
  * 사주 풀이 결과 화면 하단 고정 배너 (TossAds.attachBanner)
  * - 가로: 기기 화면 전폭 (left/right 0, width 100% — 100vw 금지)
- * - 세로: 96px + safe-area-inset-bottom
+ * - 세로: 96px
  * - --saju-sticky-banner-h CSS 변수로 본문 padding 연동
  */
 import { useEffect, useRef, useState } from "react";
@@ -16,9 +16,8 @@ import {
 
 const IS_PLACEHOLDER = SAJU_BANNER_AD_GROUP_ID.startsWith("PLACEHOLDER");
 
-/** 배너 본체 + 홈 인디케이터/제스처바 */
-export const SAJU_BANNER_BOX =
-  `calc(${SAJU_BANNER_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px))`;
+/** 배너 본체 높이 */
+export const SAJU_BANNER_BOX = `${SAJU_BANNER_HEIGHT_PX}px`;
 
 interface Props {
   /** 풀이 결과가 화면에 표시되면 true */
@@ -55,7 +54,7 @@ export default function StickyBannerAd({ visible }: Props) {
 
     const raf = requestAnimationFrame(() => {
       if (disposed || !slotRef.current) return;
-      cleanup = attachSajuBanner(slotRef.current, setState);
+      cleanup = attachSajuBanner(SAJU_BANNER_AD_GROUP_ID, slotRef.current, setState);
     });
 
     return () => {
@@ -84,7 +83,6 @@ export default function StickyBannerAd({ visible }: Props) {
           right: 0,
           width: "100%",
           height: SAJU_BANNER_BOX,
-          paddingBottom: "env(safe-area-inset-bottom, 0px)",
           boxSizing: "border-box",
           zIndex: 8000,
           backgroundColor: "#0d1b2e",

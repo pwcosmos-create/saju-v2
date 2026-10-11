@@ -41,6 +41,10 @@ export function parseCounselTopicIntent(message: string): CounselTopicIntent | n
     return { deepIds: [9], label: '사업운' };
   }
 
+  if (/부부|남편|아내|배우자\s*운/.test(t)) {
+    return { deepIds: [8], label: '부부운세' };
+  }
+
   const deepIds = pickConsultDeepIds(t);
   if (deepIds.length) {
     const label = TOPIC_LABEL[deepIds[0]!] ?? '사주';

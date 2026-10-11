@@ -4,16 +4,26 @@
  *
  * - 진입 시 도화 도사의 짧은 인트로 + 핵심 요약 2줄만 표시
  * - 사용자가 원하는 주제(재물운·직장운·애정운·대운·개운법)를 선택하거나
- *   자유롭게 물어봤을 때만 해당 주제 맞춤형 스트리밍 답변 제공
- * - 비용 0원: 온디바이스 젬마24 엔진 기반, 외부 AI API 불필요
+ *   자유롭게 물어봤을 때만 최근 대화를 참고해 맞춤형 답변 제공
+ * - 명식 계산은 로컬, 질문 답변은 기존 서버 상담 API 사용
  * - Proof Stage V3.1: Midnight Blue (#0A1931), Deep Copper (#B8860B), Clear Sky Blue (#ADD8E6)
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import type { SajuResult } from '../../core/pillar-calc/main-calculator';
 import { STEMS, BRANCHES, STEMS_H, BRANCHES_H, STEM_ELEM, ELEM_NAMES } from '../../core/pillar-calc/korean-calendar-engine';
 import { calcStrength, classifyElements } from '../../core/daily-fortune/classifier';
 import { getIljooDesc } from '../../core/interpretation-db/matcher';
+import InlineBannerAd from './inline-banner-ad';
+import { SAJU_CHAT_BANNER_AD_GROUP_ID } from '../../lib/toss-banner-ad';
+import { MAX_COUNSEL_QUESTION_CHARS } from '../../lib/quick-counsel-history';
+import {
+  preloadSajuRewardedAd,
+  SAJU_COUNSEL_REWARDED_AD_GROUP_ID,
+  showSajuRewardedAd,
+} from '../../lib/toss-rewarded-ad';
+import { logTossClick, logTossImpression } from '../../lib/toss-analytics';
+import type { QuickCounselTopic } from '../../core/daily-fortune/topic-counsel-format';
 
 export interface ChatMessage {
   id: string;
@@ -27,10 +37,9 @@ const QUICK_PROMPTS = [
   { id: 'career',  emoji: '💼', label: '이직 · 직장운', prompt: '직장에서의 승진이나 이직, 혹은 새로운 사업을 시작하기에 언제가 좋은 타이밍인가요?' },
   { id: 'love',    emoji: '🤝', label: '연애 · 인연운',  prompt: '저의 타고난 배우자 복과 앞으로 들어올 좋은 인연의 흐름에 대해 자세히 풀어주세요.' },
   { id: 'daeun',  emoji: '🌟', label: '대운 · 전성기',  prompt: '제 인생에서 가장 강력한 운이 들어오는 전성기(대운)와 조심해야 할 시기를 알려주세요.' },
+  { id: 'monthly', emoji: '📅', label: '월별 운세 · 세운', prompt: '올해 세운과 1월부터 12월까지의 월별 운세 흐름을 알려주세요.' },
   { id: 'advice', emoji: '✨', label: '맞춤 개운법',     prompt: '제 사주에서 부족한 오행을 채우고 운을 끌어올리는 행운의 색상, 숫자, 일상 실천법을 알려주세요.' },
-];
-
-const KAKAO_CHAT_URL = process.env.NEXT_PUBLIC_KAKAO_CHAT_URL || 'https://open.kakao.com';
+] as const;
 
 const ELEM_COLORS: Record<string, string> = {
   '목': '#5dce70',
@@ -53,15 +62,52 @@ export default function SajuRealtimeChat({
     prompt: string,
     onChunk: (chunk: string) => void,
     onDone: () => void,
+    quickTopic?: QuickCounselTopic,
   ) => Promise<void>;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputVal, setInputVal] = useState('');
   const [isChatStreaming, setIsChatStreaming] = useState(false);
-  const [introShown, setIntroShown] = useState(false);
+  const [freeCounselUsed, setFreeCounselUsed] = useState(false);
+  const [counselUnlocked, setCounselUnlocked] = useState(false);
+  const [isOpeningCounselAd, setIsOpeningCounselAd] = useState(false);
+  const counselAdOfferLoggedRef = useRef(false);
+  const introTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pendingRequestRef = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    pendingRequestRef.current = null;
+    setIsChatStreaming(false);
+    setInputVal('');
+    setFreeCounselUsed(false);
+    setCounselUnlocked(false);
+    setIsOpeningCounselAd(false);
+    counselAdOfferLoggedRef.current = false;
+    preloadSajuRewardedAd(SAJU_COUNSEL_REWARDED_AD_GROUP_ID);
+    return () => {
+      pendingRequestRef.current = null;
+    };
+  }, [result]);
+
+  const unlockCounselWithAd = async () => {
+    if (isOpeningCounselAd) return;
+    logTossClick('saju_counsel_continue_ad_click');
+    setIsOpeningCounselAd(true);
+    try {
+      const outcome = await showSajuRewardedAd(SAJU_COUNSEL_REWARDED_AD_GROUP_ID);
+      // 웹 브라우저처럼 광고 SDK를 지원하지 않는 환경에서는 상담을 막지 않는다.
+      if (outcome !== 'failed') {
+        setCounselUnlocked(true);
+        logTossClick('saju_counsel_continue_ad_complete', { ad_outcome: outcome });
+      }
+    } finally {
+      setIsOpeningCounselAd(false);
+    }
+  };
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const messageRefs = useRef(new Map<string, HTMLDivElement>());
+  const lastCompletedAnswerId = useRef<string | null>(null);
 
   // 사주 핵심 피처 추출
   const sajuSummary = useMemo(() => {
@@ -92,8 +138,8 @@ export default function SajuRealtimeChat({
 
   // result가 준비되면 도화 도사 인트로 메시지를 타이핑 효과로 1회만 표시
   useEffect(() => {
-    if (!result || !sajuSummary || introShown) return;
-    setIntroShown(true);
+    if (!result || !sajuSummary) return;
+    lastCompletedAnswerId.current = null;
 
     const introText =
       `안녕하세요! 반갑습니다 😊\n\n` +
@@ -109,38 +155,70 @@ export default function SajuRealtimeChat({
     const timer = setInterval(() => {
       i++;
       const currentText = chars.slice(0, i).join('');
-      setMessages([{
+      setMessages(previous => previous.map(message => message.id === introMsgId ? {
         id: introMsgId,
         sender: 'ai',
         text: currentText,
         isStreaming: i < chars.length,
-      }]);
+      } : message));
       if (i >= chars.length) {
         clearInterval(timer);
       }
     }, 18);
 
-    return () => clearInterval(timer);
+    introTimerRef.current = timer;
+    return () => { clearInterval(timer); introTimerRef.current = null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);
 
-  // 스크롤 자동 이동
+  // 답변 중에는 마지막 문장을 보여 주고, 완료되면 질문·답변 묶음의 시작을 상단에 맞춘다.
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const lastMessage = messages.at(-1);
+    if (!lastMessage) return;
+
+    if (lastMessage.sender === 'ai' && !lastMessage.isStreaming && lastMessage.id !== 'intro-msg') {
+      if (lastCompletedAnswerId.current === lastMessage.id) return;
+      lastCompletedAnswerId.current = lastMessage.id;
+      window.requestAnimationFrame(() => {
+        const questionId = lastMessage.id.replace(/^ai-/, 'user-');
+        (messageRefs.current.get(questionId) ?? messageRefs.current.get(lastMessage.id))
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      return;
+    }
+
+    if (lastMessage.isStreaming) {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
   }, [messages, isChatStreaming]);
 
-  // 질문 전송 처리
-  const handleSend = async (customPrompt?: string) => {
-    const textToSend = customPrompt || inputVal.trim();
-    if (!textToSend || isChatStreaming) return;
+  useEffect(() => {
+    if (!freeCounselUsed || counselUnlocked || counselAdOfferLoggedRef.current) return;
+    counselAdOfferLoggedRef.current = true;
+    logTossImpression('saju_counsel_continue_ad_offer_impression');
+  }, [freeCounselUsed, counselUnlocked]);
 
-    const userMsgId = `user-${Date.now()}`;
-    const aiMsgId = `ai-${Date.now()}`;
+  // 질문 전송 처리
+  const handleSend = async (customPrompt?: string, quickTopic?: QuickCounselTopic) => {
+    const textToSend = customPrompt || inputVal.trim();
+    if (!textToSend || isChatStreaming || pendingRequestRef.current) return;
+    if (freeCounselUsed && !counselUnlocked) return;
+    const request = Symbol('counsel-turn');
+    pendingRequestRef.current = request;
+    const isCurrent = () => pendingRequestRef.current === request;
+    logTossClick('saju_counsel_question_submit', {
+      question_number: freeCounselUsed ? 2 : 1,
+    });
+
+    if (introTimerRef.current) clearInterval(introTimerRef.current);
+    const turnId = Date.now();
+    const userMsgId = `user-${turnId}`;
+    const aiMsgId = `ai-${turnId}`;
 
     const userMsg: ChatMessage = { id: userMsgId, sender: 'user', text: textToSend };
     const initialAiMsg: ChatMessage = { id: aiMsgId, sender: 'ai', text: '', isStreaming: true };
 
-    setMessages((prev) => [...prev, userMsg, initialAiMsg]);
+    setMessages((prev) => [...prev.map(m => m.id === 'intro-msg' ? { ...m, isStreaming: false } : m), userMsg, initialAiMsg]);
     if (!customPrompt) setInputVal('');
     setIsChatStreaming(true);
 
@@ -148,6 +226,7 @@ export default function SajuRealtimeChat({
       await onSendAdditionalPrompt(
         textToSend,
         (chunk: string) => {
+          if (!isCurrent()) return;
           setMessages((prev) => {
             const idx = prev.findIndex((m) => m.id === aiMsgId);
             if (idx === -1) return prev;
@@ -157,6 +236,7 @@ export default function SajuRealtimeChat({
           });
         },
         () => {
+          if (!isCurrent()) return;
           setMessages((prev) => {
             const idx = prev.findIndex((m) => m.id === aiMsgId);
             if (idx === -1) return prev;
@@ -165,9 +245,13 @@ export default function SajuRealtimeChat({
             return updated;
           });
           setIsChatStreaming(false);
-        }
+          setFreeCounselUsed(true);
+          if (!freeCounselUsed) logTossClick('saju_counsel_first_answer_complete');
+        },
+        quickTopic,
       );
     } catch {
+      if (!isCurrent()) return;
       setMessages((prev) => {
         const idx = prev.findIndex((m) => m.id === aiMsgId);
         if (idx === -1) return prev;
@@ -180,10 +264,23 @@ export default function SajuRealtimeChat({
         return updated;
       });
       setIsChatStreaming(false);
+    } finally {
+      if (!isCurrent()) return;
+      pendingRequestRef.current = null;
+      setIsChatStreaming(false);
+      setMessages(prev => prev.map(message => message.id === aiMsgId
+        ? { ...message, isStreaming: false, text: message.text || '답변을 받지 못했습니다. 잠시 후 다시 질문해 주세요.' }
+        : message));
     }
   };
 
   if (!result || !sajuSummary) return null;
+
+  // 첫 번째 요약 풀이의 문단 사이에 한 번만 노출한다.
+  const inlineAdMessageId = messages.find(message =>
+    message.sender === 'ai' && message.id !== 'intro-msg' && !message.isStreaming &&
+    message.text.length >= 180 && message.text.split('\n\n').length >= 3
+  )?.id;
 
   return (
     <div style={{
@@ -219,28 +316,6 @@ export default function SajuRealtimeChat({
             </div>
           </div>
 
-          <a
-            href={KAKAO_CHAT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              if (KAKAO_CHAT_URL === 'https://open.kakao.com') {
-                e.preventDefault();
-                alert('카카오톡 1:1 오픈채팅방 링크가 아직 설정되지 않았습니다.');
-              }
-            }}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 5,
-              padding: '6px 12px', borderRadius: 20,
-              background: '#FEE500', border: '1px solid #FAD400',
-              color: '#191919', fontSize: '.78rem', fontWeight: 800,
-              textDecoration: 'none', cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.3)', flexShrink: 0,
-            }}
-          >
-            <span style={{ fontSize: '.85rem' }}>💬</span>
-            <span>카톡 1:1 상담</span>
-          </a>
         </div>
 
         {/* 4주 8자 미니 칩스 */}
@@ -306,9 +381,14 @@ export default function SajuRealtimeChat({
       }}>
         {messages.map((msg) => {
           const isAi = msg.sender === 'ai';
+          const paragraphs = msg.text.split('\n\n');
           return (
             <div
               key={msg.id}
+              ref={(element) => {
+                if (element) messageRefs.current.set(msg.id, element);
+                else messageRefs.current.delete(msg.id);
+              }}
               style={{
                 display: 'flex', flexDirection: 'column',
                 alignItems: isAi ? 'flex-start' : 'flex-end',
@@ -340,12 +420,17 @@ export default function SajuRealtimeChat({
                 wordBreak: 'break-word',
               }}>
                 {/* **bold** 처리 */}
-                {msg.text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => {
+                {paragraphs.map((paragraph, paragraphIndex) => (
+                  <React.Fragment key={paragraphIndex}>
+                {paragraph.split(/(\*\*[^*]+\*\*)/g).map((part, i) => {
                   if (part.startsWith('**') && part.endsWith('**')) {
                     return <strong key={i} style={{ color: '#e8c97e' }}>{part.slice(2, -2)}</strong>;
                   }
                   return <span key={i}>{part}</span>;
                 })}
+                    {paragraphIndex < paragraphs.length - 1 ? '\n\n' : null}
+                  </React.Fragment>
+                ))}
                 {msg.isStreaming && (
                   <span style={{
                     display: 'inline-block', width: 7, height: 15, marginLeft: 4,
@@ -354,6 +439,11 @@ export default function SajuRealtimeChat({
                   }} />
                 )}
               </div>
+              {msg.id === inlineAdMessageId && (
+                <div style={{ alignSelf: 'stretch', marginTop: 20 }}>
+                  <InlineBannerAd adGroupId={SAJU_CHAT_BANNER_AD_GROUP_ID} />
+                </div>
+              )}
             </div>
           );
         })}
@@ -361,8 +451,35 @@ export default function SajuRealtimeChat({
         <div ref={chatBottomRef} />
       </div>
 
+      {freeCounselUsed && !counselUnlocked && !isChatStreaming && (
+        <div style={{
+          margin: '0 16px 12px', padding: '14px 16px', borderRadius: 14,
+          background: 'linear-gradient(135deg, rgba(184,134,11,.20), rgba(173,216,230,.10))',
+          border: '1px solid rgba(184,134,11,.45)', textAlign: 'center',
+        }}>
+          <div style={{ color: '#fff', fontSize: '.9rem', fontWeight: 800, marginBottom: 5 }}>
+            첫 상담 답변을 확인했어요
+          </div>
+          <div style={{ color: '#c9d8e8', fontSize: '.76rem', lineHeight: 1.5, marginBottom: 11 }}>
+            광고를 보고 다음 질문도 이어서 상담해 보세요.
+          </div>
+          <button
+            type="button"
+            onClick={() => void unlockCounselWithAd()}
+            disabled={isOpeningCounselAd}
+            style={{
+              minHeight: 42, padding: '0 16px', border: 'none', borderRadius: 10,
+              background: isOpeningCounselAd ? 'rgba(255,255,255,.14)' : 'linear-gradient(135deg, #B8860B, #946C06)',
+              color: '#fff', fontWeight: 800, cursor: isOpeningCounselAd ? 'wait' : 'pointer',
+            }}
+          >
+            {isOpeningCounselAd ? '광고 준비 중…' : '광고 보고 상담 계속하기'}
+          </button>
+        </div>
+      )}
+
       {/* ─── 퀵 질문 버튼 그리드 (2열 × 3행 + 꽉찬 배치) ─── */}
-      {!isChatStreaming && (
+      {!isChatStreaming && (!freeCounselUsed || counselUnlocked) && (
         <div style={{
           padding: '12px 16px 8px',
           background: 'rgba(0,0,0,0.2)',
@@ -373,7 +490,7 @@ export default function SajuRealtimeChat({
           </div>
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(2, 1fr)',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
             gap: 8,
           }}>
             {QUICK_PROMPTS.map((q) => (
@@ -381,7 +498,7 @@ export default function SajuRealtimeChat({
                 key={q.id}
                 type="button"
                 disabled={isChatStreaming}
-                onClick={() => handleSend(q.prompt)}
+                onClick={() => handleSend(q.prompt, q.id)}
                 style={{
                   padding: '10px 14px',
                   borderRadius: 12,
@@ -395,6 +512,7 @@ export default function SajuRealtimeChat({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 8,
+                  minWidth: 0,
                   transition: 'all 0.15s',
                 }}
                 onMouseEnter={e => {
@@ -407,7 +525,7 @@ export default function SajuRealtimeChat({
                 }}
               >
                 <span style={{ fontSize: '1.1rem' }}>{q.emoji}</span>
-                <span>{q.label}</span>
+                <span style={{ minWidth: 0 }}>{q.label}</span>
               </button>
             ))}
           </div>
@@ -418,20 +536,22 @@ export default function SajuRealtimeChat({
       <form
         onSubmit={(e) => { e.preventDefault(); void handleSend(); }}
         style={{
-          display: 'flex', gap: 8, padding: '12px 16px',
+          display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px',
+          width: '100%', minWidth: 0,
           background: 'rgba(10,25,49,0.95)',
           borderTop: '1px solid rgba(173,216,230,0.15)',
         }}
       >
         <input
+          maxLength={MAX_COUNSEL_QUESTION_CHARS}
           ref={inputRef}
           type="text"
           value={inputVal}
           onChange={(e) => setInputVal(e.target.value)}
-          placeholder={isChatStreaming ? '도화 도사가 답변을 작성 중입니다...' : '궁금한 점을 자유롭게 물어보세요 (예: 올해 이직해도 될까요?)'}
-          disabled={isChatStreaming}
+          placeholder={isChatStreaming ? '답변을 작성 중입니다...' : '궁금한 점을 물어보세요'}
+          disabled={isChatStreaming || (freeCounselUsed && !counselUnlocked)}
           style={{
-            flex: 1, background: 'rgba(255,255,255,0.06)',
+            flex: '1 1 0', minWidth: 0, background: 'rgba(255,255,255,0.06)',
             border: '1px solid rgba(255,255,255,0.15)',
             borderRadius: 12, padding: '11px 15px',
             color: '#fff', fontSize: '.9rem', outline: 'none',
@@ -439,17 +559,18 @@ export default function SajuRealtimeChat({
         />
         <button
           type="submit"
-          disabled={isChatStreaming || !inputVal.trim()}
+          disabled={isChatStreaming || (freeCounselUsed && !counselUnlocked) || !inputVal.trim()}
           style={{
-            padding: '0 18px', borderRadius: 12,
-            background: isChatStreaming || !inputVal.trim()
+            flex: '0 0 auto', minWidth: 60, minHeight: 44,
+            padding: '0 12px', borderRadius: 12, whiteSpace: 'nowrap',
+            background: isChatStreaming || (freeCounselUsed && !counselUnlocked) || !inputVal.trim()
               ? 'rgba(255,255,255,0.08)'
               : 'linear-gradient(135deg, #B8860B 0%, #946C06 100%)',
             border: 'none',
-            color: isChatStreaming || !inputVal.trim() ? '#667788' : '#fff',
+            color: isChatStreaming || (freeCounselUsed && !counselUnlocked) || !inputVal.trim() ? '#667788' : '#fff',
             fontWeight: 800, fontSize: '.88rem',
-            cursor: isChatStreaming || !inputVal.trim() ? 'not-allowed' : 'pointer',
-            boxShadow: !isChatStreaming && inputVal.trim() ? '0 2px 10px rgba(184,134,11,0.4)' : 'none',
+            cursor: isChatStreaming || (freeCounselUsed && !counselUnlocked) || !inputVal.trim() ? 'not-allowed' : 'pointer',
+            boxShadow: !isChatStreaming && (!freeCounselUsed || counselUnlocked) && inputVal.trim() ? '0 2px 10px rgba(184,134,11,0.4)' : 'none',
           }}
         >
           전송

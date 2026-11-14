@@ -93,12 +93,15 @@ export default function SajuRealtimeChat({
     logTossClick('saju_counsel_continue_ad_click');
     setIsOpeningCounselAd(true);
     try {
-      const outcome = await showSajuRewardedAd(SAJU_COUNSEL_REWARDED_AD_GROUP_ID);
-      // 웹 브라우저처럼 광고 SDK를 지원하지 않는 환경에서는 상담을 막지 않는다.
-      if (outcome !== 'failed') {
-        setCounselUnlocked(true);
-        logTossClick('saju_counsel_continue_ad_complete', { ad_outcome: outcome });
-      }
+      const outcome = await showSajuRewardedAd(
+        SAJU_COUNSEL_REWARDED_AD_GROUP_ID,
+        () => {
+          setCounselUnlocked(true);
+          setIsOpeningCounselAd(false);
+        },
+      );
+      setCounselUnlocked(true);
+      logTossClick('saju_counsel_continue_ad_complete', { ad_outcome: outcome });
     } finally {
       setIsOpeningCounselAd(false);
     }

@@ -543,6 +543,7 @@ export default function Home() {
     customPrompt: string,
     onChunk: (chunk: string) => void,
     onDone: () => void,
+    quickTopic?: import('../../core/daily-fortune/topic-counsel-format').QuickCounselTopic,
   ) {
     const currentResult = lastResult.current;
     if (!currentResult) {
@@ -557,6 +558,7 @@ export default function Home() {
       } : message),
       sajuContext: buildCounselContext(currentResult),
       chatMode: 'single',
+      quickTopic,
     });
     if (lastResult.current !== currentResult) return;
     if (!reply.ok) {
@@ -1018,13 +1020,13 @@ export default function Home() {
           )}
           <a
             href={PRIVACY_HREF}
-            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.com/privacy'); } }}
+            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.co.kr/privacy'); } }}
             style={{ color:'var(--muted)', textDecoration:'underline' }}
           >개인정보처리방침</a>
           {' | '}
           <a
             href={TERMS_HREF}
-            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.com/terms'); } }}
+            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.co.kr/terms'); } }}
             style={{ color:'var(--muted)', textDecoration:'underline' }}
           >이용약관</a>
         </p>

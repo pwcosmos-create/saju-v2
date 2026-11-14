@@ -1,9 +1,10 @@
-'use client';
+﻿'use client';
 /**
  * SAJU-V2 MAIN PAGE
  * 푸터 표시 버전은 package.json 의 version 과 동기화됩니다.
  */
 import Link from 'next/link';
+import { openURL } from '@apps-in-toss/web-framework';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import packageJson from '../package.json';
@@ -17,10 +18,14 @@ import {
 } from '../lib/support-account';
 import { FooterBrandRow, SiteNav } from './site-chrome';
 import { BRAND } from './ui-brand';
+import InlineBannerAd from './components/inline-banner-ad';
+import { SAJU_HOME_BANNER_AD_GROUP_ID } from '../lib/toss-banner-ad';
 
 const APP_VERSION = packageJson.version;
 
 const APPS_IN_TOSS = process.env.NEXT_PUBLIC_APPS_IN_TOSS === '1';
+const PRIVACY_HREF = APPS_IN_TOSS ? 'privacy/index.html' : '/privacy';
+const TERMS_HREF = APPS_IN_TOSS ? 'terms/index.html' : '/terms';
 
 const FEATURES = [
   {
@@ -32,8 +37,8 @@ const FEATURES = [
   },
   {
     icon: '✦',
-    title: 'AI 심층 풀이',
-    desc: 'AI가 실시간 스트리밍으로 성격·직업·건강·운세를 깊이 있게 풀이해드립니다.',
+    title: '사주 핵심 분석',
+    desc: '만세력 계산 결과를 바탕으로 성격·직업·건강·운세를 한눈에 확인합니다.',
     color: '#c4a8ff',
     img: null,
   },
@@ -255,7 +260,7 @@ export default function HomePageClient() {
           color: 'var(--highlight)', maxWidth: 520, lineHeight: 1.7, marginBottom: 48,
         }}>
           생년월일과 태어난 시간을 입력하면<br/>
-          AI 심층 풀이로 내 운세를 깊이 있게 분석해 드립니다
+          만세력 기반으로 내 사주와 운세를 분석해 드립니다
         </p>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center', marginBottom: 64 }}>
@@ -336,7 +341,7 @@ export default function HomePageClient() {
           fontWeight: 700,
           letterSpacing: '.01em',
         }}>
-          분석·심층 풀이는 무료입니다
+          사주 분석은 무료입니다
         </div>
 
         {false && !APPS_IN_TOSS && SUPPORT_BANK && SUPPORT_ACCOUNT_NO && (
@@ -552,7 +557,7 @@ export default function HomePageClient() {
           지금 바로 내 사주를<br/>확인해보세요
         </h2>
         <p style={{ color: 'var(--highlight)', marginBottom: 40, fontSize: '.95rem' }}>
-          무료 분석 후 심층 풀이까지 상세하게 확인해 보세요
+          무료 분석으로 사주의 핵심 정보를 확인해 보세요
         </p>
         <Link href="/saju" data-saju-go="true" style={{
           display: 'inline-flex', alignItems: 'center', gap: 10,
@@ -569,6 +574,8 @@ export default function HomePageClient() {
         </Link>
       </section>
 
+      <InlineBannerAd adGroupId={SAJU_HOME_BANNER_AD_GROUP_ID} />
+
       {/* 푸터 */}
       <footer style={{
         padding: '32px 24px', textAlign: 'center',
@@ -577,8 +584,8 @@ export default function HomePageClient() {
       }}>
         <FooterBrandRow />
         <div style={{ marginBottom: 12 }}>
-          <Link href="/privacy" style={{ color: '#8b6fc6', marginRight: 12 }}>개인정보처리방침</Link>
-          <Link href="/terms" style={{ color: '#8b6fc6' }}>이용약관</Link>
+          <a href={PRIVACY_HREF} onClick={(e) => { if (APPS_IN_TOSS) { e.preventDefault(); void openURL('https://saju.coupax.co.kr/privacy'); } }} style={{ color: '#8b6fc6', marginRight: 12 }}>개인정보처리방침</a>
+          <a href={TERMS_HREF} onClick={(e) => { if (APPS_IN_TOSS) { e.preventDefault(); void openURL('https://saju.coupax.co.kr/terms'); } }} style={{ color: '#8b6fc6' }}>이용약관</a>
         </div>
         <div>본 서비스는 전통 동양 철학 기반 참고용 정보입니다.</div>
         <div style={{ marginTop: 12, opacity: 0.6, fontSize: '0.7rem' }}>v{APP_VERSION}</div>

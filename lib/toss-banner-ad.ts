@@ -1,32 +1,38 @@
 /**
  * 토스 인라인 배너 광고 (TossAds)
- * 콘솔: 배너 광고-1 · ait.v2.live.e3df07897a024f60
+ * 콘솔 배너 광고 그룹
  *
  * ※ GoogleAdMob.load/show 는 전면·리워드 전용.
  *    배너는 TossAds.initialize → attachBanner 를 써야 함.
  */
-export const SAJU_BANNER_AD_GROUP_ID = 'ait.v2.live.e3df07897a024f60';
+/** 사주2: 결과를 모두 본 뒤 화면 하단에 고정 노출 */
+export const SAJU_BANNER_AD_GROUP_ID = 'ait.v2.live.d9f44955fffb4ba2';
+/** 사주1: 랜딩 CTA와 푸터 사이의 인라인 노출 */
+export const SAJU_HOME_BANNER_AD_GROUP_ID = 'ait.v2.live.ec3657afb3074f11';
+/** 사주3: 첫 상담 답변을 끝까지 읽은 뒤 인라인 노출 */
+export const SAJU_CHAT_BANNER_AD_GROUP_ID = 'ait.v2.live.710d219ddc9b4bf8';
 
 /** 문서 권장 고정형 배너 높이 (safe-area 제외) */
 export const SAJU_BANNER_HEIGHT_PX = 96;
 
 export type BannerUiState = 'idle' | 'loading' | 'ready' | 'empty' | 'unsupported';
 
+export interface AttachSajuBannerOptions {
+  variant?: 'card' | 'expanded';
+  theme?: 'auto' | 'light' | 'dark';
+  tone?: 'blackAndWhite' | 'grey';
+}
+
 type BannerHandle = { destroy: () => void };
 
 let _initPromise: Promise<boolean> | null = null;
-let _handle: BannerHandle | null = null;
+const handles = new Set<BannerHandle>();
 let _uiState: BannerUiState = 'idle';
 const _listeners: Array<(s: BannerUiState) => void> = [];
 
 function notify(state: BannerUiState) {
   _uiState = state;
   _listeners.forEach((fn) => fn(_uiState));
-}
-
-function clearHandle() {
-  _handle?.destroy();
-  _handle = null;
 }
 
 function getSdk() {
@@ -73,14 +79,23 @@ function ensureInitialized(): Promise<boolean> {
  * @returns cleanup 함수
  */
 export function attachSajuBanner(
+  adGroupId: string,
   target: string | HTMLElement,
   onState?: (s: BannerUiState) => void,
+  options?: AttachSajuBannerOptions,
 ): () => void {
   let cancelled = false;
+  let handle: BannerHandle | null = null;
+  const clearHandle = () => {
+    if (!handle) return;
+    handles.delete(handle);
+    handle.destroy();
+    handle = null;
+  };
   notify('loading');
   onState?.('loading');
 
-  if (SAJU_BANNER_AD_GROUP_ID.startsWith('PLACEHOLDER')) {
+  if (adGroupId.startsWith('PLACEHOLDER')) {
     notify('empty');
     onState?.('empty');
     return () => {};
@@ -105,10 +120,10 @@ export function attachSajuBanner(
       }
 
       clearHandle();
-      _handle = TossAds.attachBanner(SAJU_BANNER_AD_GROUP_ID, target, {
-        theme: 'dark',
-        tone: 'blackAndWhite',
-        variant: 'expanded',
+      handle = TossAds.attachBanner(adGroupId, target, {
+        theme: options?.theme ?? 'dark',
+        tone: options?.tone ?? 'blackAndWhite',
+        variant: options?.variant ?? 'card',
         callbacks: {
           onAdRendered: () => {
             if (cancelled) return;
@@ -129,6 +144,7 @@ export function attachSajuBanner(
           },
         },
       });
+      handles.add(handle);
     } catch {
       if (cancelled) return;
       clearHandle();
@@ -154,6 +170,7 @@ export function onBannerState(fn: (s: BannerUiState) => void): () => void {
 }
 
 export function destroyBannerAd(): void {
-  clearHandle();
+  handles.forEach(handle => handle.destroy());
+  handles.clear();
   notify('idle');
 }

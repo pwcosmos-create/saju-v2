@@ -26,6 +26,8 @@
 html {
   overflow-x: clip;
   max-width: 100%;
+  scroll-padding-top: 72px;
+  scroll-padding-bottom: calc(var(--saju-sticky-banner-h, 0px) + 28px);
 }
 
 body {

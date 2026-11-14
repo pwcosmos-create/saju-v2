@@ -174,9 +174,9 @@ export default function SajuRealtimeChat({
   // 답변 중에는 마지막 문장을 보여 주고, 완료되면 질문·답변 묶음의 시작을 상단에 맞춘다.
   useEffect(() => {
     const lastMessage = messages.at(-1);
-    if (!lastMessage) return;
+    if (!lastMessage || lastMessage.id === 'intro-msg') return;
 
-    if (lastMessage.sender === 'ai' && !lastMessage.isStreaming && lastMessage.id !== 'intro-msg') {
+    if (lastMessage.sender === 'ai' && !lastMessage.isStreaming) {
       if (lastCompletedAnswerId.current === lastMessage.id) return;
       lastCompletedAnswerId.current = lastMessage.id;
       window.requestAnimationFrame(() => {
@@ -188,7 +188,7 @@ export default function SajuRealtimeChat({
     }
 
     if (lastMessage.isStreaming) {
-      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [messages, isChatStreaming]);
 
@@ -393,6 +393,8 @@ export default function SajuRealtimeChat({
                 display: 'flex', flexDirection: 'column',
                 alignItems: isAi ? 'flex-start' : 'flex-end',
                 maxWidth: '100%',
+                scrollMarginTop: 76,
+                scrollMarginBottom: 'calc(var(--saju-sticky-banner-h, 96px) + 28px)',
               }}
             >
               {isAi && (
@@ -448,7 +450,13 @@ export default function SajuRealtimeChat({
           );
         })}
 
-        <div ref={chatBottomRef} />
+        <div
+          ref={chatBottomRef}
+          style={{
+            scrollMarginTop: 76,
+            scrollMarginBottom: 'calc(var(--saju-sticky-banner-h, 96px) + 28px)',
+          }}
+        />
       </div>
 
       {freeCounselUsed && !counselUnlocked && !isChatStreaming && (

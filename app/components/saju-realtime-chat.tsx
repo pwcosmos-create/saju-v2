@@ -12,6 +12,15 @@ import type { SajuResult } from '../../core/pillar-calc/main-calculator';
 import { STEMS, BRANCHES, STEMS_H, BRANCHES_H, STEM_ELEM, ELEM_NAMES } from '../../core/pillar-calc/korean-calendar-engine';
 import { calcStrength, classifyElements, getSipsin } from '../../core/daily-fortune/classifier';
 import { getIljooDesc } from '../../core/interpretation-db/matcher';
+import { COUNSELOR_NAMES, type CounselorName } from '../../core/counselor-config';
+
+const COUNSELOR_EMOJI: Record<CounselorName, string> = {
+  도화: '🌸',
+  현월: '🌙',
+  지안: '🧭',
+  서윤: '✨',
+  유진: '🔮',
+};
 
 
 export interface ChatMessage {
@@ -72,8 +81,16 @@ export default function SajuRealtimeChat({
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputVal, setInputVal] = useState('');
+  const [counselorName, setCounselorName] = useState<CounselorName>(COUNSELOR_NAMES[0]);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 사주 분석마다 5명의 AI 사주 도사 중 1명 랜덤 배정 (hydration 안전)
+  useEffect(() => {
+    if (!result) return;
+    const picked = COUNSELOR_NAMES[Math.floor(Math.random() * COUNSELOR_NAMES.length)];
+    setCounselorName(picked);
+  }, [result]);
 
   // 사주 핵심 피처 추출 (RAG 뼈대)
   const sajuSummary = useMemo(() => {
@@ -320,8 +337,8 @@ export default function SajuRealtimeChat({
             >
               {isAi && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, marginLeft: 4 }}>
-                  <span style={{ fontSize: '.85rem' }}>🧙‍♂️</span>
-                  <span style={{ fontSize: '.76rem', fontWeight: 700, color: '#B8860B' }}>AI 사주 도사</span>
+                  <span style={{ fontSize: '.85rem' }}>{COUNSELOR_EMOJI[counselorName]}</span>
+                  <span style={{ fontSize: '.76rem', fontWeight: 700, color: '#B8860B' }}>AI 사주 · {counselorName} 도사</span>
                 </div>
               )}
 

@@ -461,10 +461,23 @@ export default function SajuRealtimeChat({
         <div ref={chatBottomRef} />
       </div>
 
-      {/* ─── 하단 음성 재생 컨트롤 바 (항시 정지 가능) ─── */}
-      {ttsSupported && (() => {
+      {/* ─── 하단 음성 재생 컨트롤 바 (항시 정지 가능 / 인앱 미지원 시 안내) ─── */}
+      {(() => {
         const latestAiMsg = [...messages].reverse().find((m) => m.sender === 'ai' && !m.isStreaming && m.text);
         if (!latestAiMsg) return null;
+        if (!ttsSupported) {
+          return (
+            <div style={{
+              padding: '8px 16px',
+              background: 'rgba(10, 25, 49, 0.75)',
+              borderTop: '1px solid rgba(173, 216, 230, 0.14)',
+              fontSize: '.74rem',
+              color: '#8899aa',
+            }}>
+              🔇 현재 인앱 브라우저에서는 기기 음성 읽기를 지원하지 않습니다. (Chrome · Safari에서 🔊 듣기 가능)
+            </div>
+          );
+        }
         const isPlaying = speakingMsgId !== null;
         return (
           <div style={{

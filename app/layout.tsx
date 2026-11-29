@@ -10,7 +10,6 @@ export const viewport: Viewport = {
   themeColor: '#0d0b1e',
 };
 import './globals.css';
-import { Analytics } from '@vercel/analytics/react';
 import TossAdPreload from './toss-ad-preload';
 import Script from 'next/script';
 
@@ -171,7 +170,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         )}
         {children}
         {APPS_IN_TOSS && <TossAdPreload />}
-        {!APPS_IN_TOSS && <Analytics />}
       </body>
     </html>
   );

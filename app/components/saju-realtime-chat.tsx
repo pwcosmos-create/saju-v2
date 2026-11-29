@@ -39,9 +39,6 @@ const QUICK_PROMPTS = [
   { id: 'advice', label: '✨ 기운을 보완하는 개운법', prompt: '제 사주에서 부족한 오행을 채우고 운을 끌어올리는 행운의 색상, 숫자, 일상 실천법을 알려주세요.' },
 ];
 
-const KAKAO_CHAT_URL = process.env.NEXT_PUBLIC_KAKAO_CHAT_URL || 'https://open.kakao.com';
-const KAKAO_CHAT_ID = 'qudrn2302';
-
 const ELEM_COLORS: Record<string, string> = {
   '목': '#5dce70',
   '화': '#ff7070',
@@ -236,44 +233,6 @@ export default function SajuRealtimeChat({
               </div>
             </div>
           </div>
-
-          <a
-            href={KAKAO_CHAT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={async (e) => {
-              if (KAKAO_CHAT_URL === 'https://open.kakao.com') {
-                e.preventDefault();
-                try {
-                  await navigator.clipboard.writeText(KAKAO_CHAT_ID);
-                  alert(`카카오톡 아이디 ${KAKAO_CHAT_ID}가 복사되었습니다.\n카카오톡에서 아이디로 친구를 추가한 뒤 1:1 상담을 요청해 주세요.`);
-                } catch {
-                  alert(`1:1 카톡상담 아이디: ${KAKAO_CHAT_ID}\n카카오톡에서 아이디로 친구를 추가한 뒤 상담을 요청해 주세요.`);
-                }
-              }
-            }}
-            aria-label={`카카오톡 1:1 실시간 상담 (아이디: ${KAKAO_CHAT_ID})`}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '6px 12px',
-              borderRadius: 20,
-              background: '#FEE500',
-              border: '1px solid #FAD400',
-              color: '#191919',
-              fontSize: '.78rem',
-              fontWeight: 800,
-              textDecoration: 'none',
-              cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
-              transition: 'all 0.15s ease',
-              flexShrink: 0,
-            }}
-          >
-            <span style={{ fontSize: '.85rem' }}>💬</span>
-            <span>카톡 1:1 상담</span>
-          </a>
         </div>
 
         {/* 4주 8자 미니 칩스 */}

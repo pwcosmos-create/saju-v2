@@ -36,7 +36,9 @@ export async function streamOnDeviceSajuFortune(
       const qMatch = pStr.match(/\[추가 상담 질문\]\s*([\s\S]*?)(?:\n\s*\[내담자|$)/);
       const qOnly = qMatch ? qMatch[1] : pStr;
 
-      if (qOnly.includes('건강') || qOnly.includes('아프') || qOnly.includes('체력') || qOnly.includes('질병') || qOnly.includes('수면') || qOnly.includes('피로')) {
+      if (qOnly.includes('궁합') || qOnly.includes('상성') || qOnly.includes('케미') || qOnly.includes('찰떡')) {
+        questionTopic = 'compatibility';
+      } else if (qOnly.includes('건강') || qOnly.includes('아프') || qOnly.includes('체력') || qOnly.includes('질병') || qOnly.includes('수면') || qOnly.includes('피로')) {
         questionTopic = 'health';
       } else if (qOnly.includes('시험') || qOnly.includes('합격') || qOnly.includes('공부') || qOnly.includes('자격증') || qOnly.includes('공무원') || qOnly.includes('학업')) {
         questionTopic = 'study';
@@ -50,8 +52,6 @@ export async function streamOnDeviceSajuFortune(
         questionTopic = 'wealth';
       } else if (qOnly.includes('이직') || qOnly.includes('직장') || qOnly.includes('사업') || qOnly.includes('창업') || qOnly.includes('승진') || qOnly.includes('진로')) {
         questionTopic = 'career';
-      } else if (qOnly.includes('궁합') || qOnly.includes('상성') || qOnly.includes('케미') || qOnly.includes('찰떡')) {
-        questionTopic = 'compatibility';
       } else if (qOnly.includes('인연') || qOnly.includes('애정') || qOnly.includes('배우자') || qOnly.includes('결혼') || qOnly.includes('연애')) {
         questionTopic = 'love';
       } else if (qOnly.includes('대운') || qOnly.includes('전성기') || qOnly.includes('황금기') || qOnly.includes('운세')) {
@@ -188,6 +188,9 @@ export async function streamOnDeviceSajuFortune(
     ? '신약(身弱)한 편이므로 혼자 모든 부담을 떠안기보다 체력과 컨디션을 먼저 챙기고, 검증된 파트너·시스템의 도움을 함께 활용하는 선택이 유리합니다.'
     : '신강(身强)한 편이므로 주체적인 추진력을 살려 먼저 실행하되, 중요한 결정 앞에서는 주변의 객관적인 의견을 한 번 더 점검하는 균형이 좋습니다.';
 
+  const qLower = typeof promptOrResult === 'string' ? promptOrResult.match(/\[추가 상담 질문\]\s*([\s\S]*?)(?:\n\s*\[내담자|$)/)?.[1] || '' : '';
+  const isWorkCompat = /직장|동료|상사|팀원|동업|비즈니스|파트너/.test(qLower);
+
   let fullText = '';
 
   if (isQuestionMode && questionTopic) {
@@ -235,14 +238,23 @@ export async function streamOnDeviceSajuFortune(
       const goodZodiac = GOOD_ZODIAC_BY_STEM[dayStemIdx] || GOOD_ZODIAC_BY_STEM[0];
       const compatElem = COMPAT_ELEM_BY_ELEM[dayElemIdx] || COMPAT_ELEM_BY_ELEM[0];
 
-      fullText = `💞 [${sKo}${bKo}(${sH}${bH}) 일주 맞춤 궁합 분석]\n\n` +
-        `**${sKo}${bKo}(${sH}${bH})** 일주는 ${elemName} 기운을 바탕으로 **${prof.loveTrait}**입니다.\n\n` +
-        `1. 잘 맞는 오행 궁합:\n` +
-        `• **${compatElem}**와 가장 안정적인 합을 이룹니다.\n\n` +
-        `2. 궁합이 좋은 띠:\n` +
-        `• **${goodZodiac}**와 기운의 결이 잘 맞아 편안하고 오래가는 인연이 되기 쉽습니다.\n\n` +
-        `3. 두 사람 사이를 더 단단하게 만드는 팁:\n` +
-        `${isWeak ? '상대방의 든든한 지지와 배려를 받을 때 안정감이 커지므로, 혼자 참기보다 솔직한 감정 표현이 궁합을 살립니다.' : '주도권이 강해질 수 있는 만큼 상대방의 속도와 의견을 한 번 더 기다려 줄 때 최고의 케미가 발휘됩니다.'}`;
+      fullText = isWorkCompat
+        ? `🤝 [${sKo}${bKo}(${sH}${bH}) 일주 직장 동료·협업 궁합 분석]\n\n` +
+          `**${sKo}${bKo}(${sH}${bH})** 일주는 ${elemName} 기운(${isWeak ? '신약' : '신강'})을 바탕으로 **${prof.careerFit}**에서 역량이 돋보이며, 협업 시 **${keywords.slice(0, 3).join(', ')}** 성향이 강하게 나타납니다.\n\n` +
+          `1. 시너지가 좋은 동료 오행:\n` +
+          `• **${compatElem}** — 서로 부족한 실무 감각을 채워주어 프로젝트 완성도가 높아집니다.\n\n` +
+          `2. 호흡이 잘 맞는 띠:\n` +
+          `• **${goodZodiac}** 동료와는 의사소통 템포가 잘 맞아 갈등이 적습니다.\n\n` +
+          `3. 직장 동료와 케미를 살리는 협업 팁:\n` +
+          `${isWeak ? '역할과 마감 범위를 문서로 명확히 나눈 뒤 진행하면, 과도한 업무 떠안기 없이 안정적인 팀워크를 유지할 수 있습니다.' : '내가 먼저 초안을 제시하되 동료의 피드백을 반영할 여지를 남겨두면, 주도권 다툼 없이 신뢰를 얻을 수 있습니다.'}`
+        : `💞 [${sKo}${bKo}(${sH}${bH}) 일주 맞춤 궁합 분석]\n\n` +
+          `**${sKo}${bKo}(${sH}${bH})** 일주는 ${elemName} 기운을 바탕으로 **${prof.loveTrait}**입니다.\n\n` +
+          `1. 잘 맞는 오행 궁합:\n` +
+          `• **${compatElem}**와 가장 안정적인 합을 이룹니다.\n\n` +
+          `2. 궁합이 좋은 띠:\n` +
+          `• **${goodZodiac}**와 기운의 결이 잘 맞아 편안하고 오래가는 인연이 되기 쉽습니다.\n\n` +
+          `3. 두 사람 사이를 더 단단하게 만드는 팁:\n` +
+          `${isWeak ? '상대방의 든든한 지지와 배려를 받을 때 안정감이 커지므로, 혼자 참기보다 솔직한 감정 표현이 궁합을 살립니다.' : '주도권이 강해질 수 있는 만큼 상대방의 속도와 의견을 한 번 더 기다려 줄 때 최고의 케미가 발휘됩니다.'}`;
     } else if (questionTopic === 'love') {
       fullText = `🤝 [인연의 흐름 & 애정운 심층 분석]\n\n` +
         `**${sKo}${bKo}(${sH}${bH})** 일주는 **${prof.loveTrait}**입니다.\n\n` +

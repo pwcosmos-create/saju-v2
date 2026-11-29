@@ -12,7 +12,24 @@ import type { SajuResult } from '../../core/pillar-calc/main-calculator';
 import { STEMS, BRANCHES, STEMS_H, BRANCHES_H, STEM_ELEM, ELEM_NAMES } from '../../core/pillar-calc/korean-calendar-engine';
 import { calcStrength, classifyElements, getSipsin } from '../../core/daily-fortune/classifier';
 import { getIljooDesc } from '../../core/interpretation-db/matcher';
-import { COUNSELOR_NAMES, type CounselorName } from '../../core/counselor-config';
+import { COUNSELOR_NAMES, COUNSELOR_BROWSER_VOICE_GENDER, type CounselorName } from '../../core/counselor-config';
+
+function cleanTextForTts(text: string): string {
+  return text
+    .replace(/\*\*/g, '')
+    .replace(/[━─◆•✨💰💼🤝🌟🔮🌿📚🧭💎🌸🌙]/g, ' ')
+    .replace(/\[[^\]]+\]/g, (m) => m.slice(1, -1))
+    .replace(/\([^)]*[一-龥]+[^)]*\)/g, '') // 한자 병기 (甲子) 등 제거해 자연스럽게 읽기
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitSentencesForTts(text: string): string[] {
+  const cleaned = cleanTextForTts(text);
+  if (!cleaned) return [];
+  const raw = cleaned.split(/(?<=[.!?])\s+|\n+/);
+  return raw.map((s) => s.trim()).filter((s) => s.length > 0);
+}
 
 const COUNSELOR_EMOJI: Record<CounselorName, string> = {
   도화: '🌸',
@@ -79,11 +96,71 @@ export default function SajuRealtimeChat({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputVal, setInputVal] = useState('');
   const [counselorName, setCounselorName] = useState<CounselorName>(COUNSELOR_NAMES[0]);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [ttsSupported, setTtsSupported] = useState(false);
+  const ttsSessionRef = useRef(0);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    setTtsSupported(typeof window !== 'undefined' && 'speechSynthesis' in window);
+    return () => {
+      ttsSessionRef.current += 1;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const stopTts = () => {
+    ttsSessionRef.current += 1;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+  };
+
+  const toggleTts = (msgId: string, rawText: string) => {
+    if (!ttsSupported) return;
+    if (speakingMsgId === msgId) {
+      stopTts();
+      return;
+    }
+    stopTts();
+    const sentences = splitSentencesForTts(rawText);
+    if (!sentences.length) return;
+
+    const session = ++ttsSessionRef.current;
+    const synth = window.speechSynthesis;
+    const voices = synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith('ko'));
+    const gender = COUNSELOR_BROWSER_VOICE_GENDER[counselorName];
+    const preferredVoice = voices.find((v) =>
+      gender === 'female' ? /female|여성|yuna|sora|heami/i.test(v.name) : /male|남성|minsu|hyun/i.test(v.name)
+    ) || voices[0];
+
+    setSpeakingMsgId(msgId);
+    let idx = 0;
+    const speakNext = () => {
+      if (ttsSessionRef.current !== session || idx >= sentences.length) {
+        if (ttsSessionRef.current === session) setSpeakingMsgId(null);
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(sentences[idx++]);
+      utter.lang = 'ko-KR';
+      utter.rate = 1.0;
+      if (preferredVoice) utter.voice = preferredVoice;
+      utter.onend = speakNext;
+      utter.onerror = () => {
+        if (ttsSessionRef.current === session) setSpeakingMsgId(null);
+      };
+      synth.speak(utter);
+    };
+    speakNext();
+  };
+
   // 사주 분석마다 5명의 AI 사주 도사 중 1명 랜덤 배정 (hydration 안전)
   useEffect(() => {
+    stopTts();
     if (!result) return;
     const picked = COUNSELOR_NAMES[Math.floor(Math.random() * COUNSELOR_NAMES.length)];
     setCounselorName(picked);
@@ -295,9 +372,28 @@ export default function SajuRealtimeChat({
               }}
             >
               {isAi && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, marginLeft: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, marginLeft: 4 }}>
                   <span style={{ fontSize: '.85rem' }}>{COUNSELOR_EMOJI[counselorName]}</span>
                   <span style={{ fontSize: '.76rem', fontWeight: 700, color: '#B8860B' }}>AI 사주 · {counselorName} 도사</span>
+                  {ttsSupported && !msg.isStreaming && msg.text && (
+                    <button
+                      type="button"
+                      onClick={() => toggleTts(msg.id, msg.text)}
+                      aria-label={speakingMsgId === msg.id ? '음성 읽기 정지' : '음성으로 듣기'}
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: 12,
+                        background: speakingMsgId === msg.id ? 'rgba(184, 134, 11, 0.25)' : 'rgba(173, 216, 230, 0.1)',
+                        border: `1px solid ${speakingMsgId === msg.id ? 'rgba(184, 134, 11, 0.6)' : 'rgba(173, 216, 230, 0.22)'}`,
+                        color: speakingMsgId === msg.id ? '#F0D078' : '#ADD8E6',
+                        fontSize: '.7rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {speakingMsgId === msg.id ? '⏹ 정지' : '🔊 듣기'}
+                    </button>
+                  )}
                 </div>
               )}
 

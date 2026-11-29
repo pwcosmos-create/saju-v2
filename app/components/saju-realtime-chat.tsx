@@ -24,11 +24,23 @@ function cleanTextForTts(text: string): string {
     .trim();
 }
 
-function splitSentencesForTts(text: string): string[] {
-  const cleaned = cleanTextForTts(text);
-  if (!cleaned) return [];
-  const raw = cleaned.split(/(?<=[.!?])\s+|\n+/);
-  return raw.map((s) => s.trim()).filter((s) => s.length > 0);
+function splitLinesForTts(text: string): { lineIdx: number; text: string }[] {
+  const lines = text.split('\n');
+  const items: { lineIdx: number; text: string }[] = [];
+  lines.forEach((rawLine, lineIdx) => {
+    const cleaned = cleanTextForTts(rawLine);
+    if (!cleaned) return;
+    if (cleaned.length <= 160) {
+      items.push({ lineIdx, text: cleaned });
+    } else {
+      const parts = cleaned.split(/(?<=[.!?])\s+/);
+      parts.forEach((p) => {
+        const t = p.trim();
+        if (t) items.push({ lineIdx, text: t });
+      });
+    }
+  });
+  return items;
 }
 
 const COUNSELOR_EMOJI: Record<CounselorName, string> = {
@@ -97,6 +109,8 @@ export default function SajuRealtimeChat({
   const [inputVal, setInputVal] = useState('');
   const [counselorName, setCounselorName] = useState<CounselorName>(COUNSELOR_NAMES[0]);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [activeLineIdx, setActiveLineIdx] = useState<number | null>(null);
+  const [ttsProgress, setTtsProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
   const [ttsSupported, setTtsSupported] = useState(false);
   const ttsSessionRef = useRef(0);
   const chatBottomRef = useRef<HTMLDivElement>(null);
@@ -118,6 +132,8 @@ export default function SajuRealtimeChat({
       window.speechSynthesis.cancel();
     }
     setSpeakingMsgId(null);
+    setActiveLineIdx(null);
+    setTtsProgress({ current: 0, total: 0 });
   };
 
   const toggleTts = (msgId: string, rawText: string) => {
@@ -127,8 +143,8 @@ export default function SajuRealtimeChat({
       return;
     }
     stopTts();
-    const sentences = splitSentencesForTts(rawText);
-    if (!sentences.length) return;
+    const items = splitLinesForTts(rawText);
+    if (!items.length) return;
 
     const session = ++ttsSessionRef.current;
     const synth = window.speechSynthesis;
@@ -139,19 +155,31 @@ export default function SajuRealtimeChat({
     ) || voices[0];
 
     setSpeakingMsgId(msgId);
+    setTtsProgress({ current: 1, total: items.length });
     let idx = 0;
     const speakNext = () => {
-      if (ttsSessionRef.current !== session || idx >= sentences.length) {
-        if (ttsSessionRef.current === session) setSpeakingMsgId(null);
+      if (ttsSessionRef.current !== session || idx >= items.length) {
+        if (ttsSessionRef.current === session) stopTts();
         return;
       }
-      const utter = new SpeechSynthesisUtterance(sentences[idx++]);
+      const item = items[idx++];
+      const stepNum = idx;
+      const utter = new SpeechSynthesisUtterance(item.text);
       utter.lang = 'ko-KR';
       utter.rate = 1.0;
       if (preferredVoice) utter.voice = preferredVoice;
+      utter.onstart = () => {
+        if (ttsSessionRef.current !== session) return;
+        setActiveLineIdx(item.lineIdx);
+        setTtsProgress({ current: stepNum, total: items.length });
+        requestAnimationFrame(() => {
+          const el = document.querySelector('[data-tts-active="true"]');
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      };
       utter.onend = speakNext;
       utter.onerror = () => {
-        if (ttsSessionRef.current === session) setSpeakingMsgId(null);
+        if (ttsSessionRef.current === session) stopTts();
       };
       synth.speak(utter);
     };
@@ -372,28 +400,9 @@ export default function SajuRealtimeChat({
               }}
             >
               {isAi && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, marginLeft: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, marginLeft: 4 }}>
                   <span style={{ fontSize: '.85rem' }}>{COUNSELOR_EMOJI[counselorName]}</span>
                   <span style={{ fontSize: '.76rem', fontWeight: 700, color: '#B8860B' }}>AI 사주 · {counselorName} 도사</span>
-                  {ttsSupported && !msg.isStreaming && msg.text && (
-                    <button
-                      type="button"
-                      onClick={() => toggleTts(msg.id, msg.text)}
-                      aria-label={speakingMsgId === msg.id ? '음성 읽기 정지' : '음성으로 듣기'}
-                      style={{
-                        padding: '2px 8px',
-                        borderRadius: 12,
-                        background: speakingMsgId === msg.id ? 'rgba(184, 134, 11, 0.25)' : 'rgba(173, 216, 230, 0.1)',
-                        border: `1px solid ${speakingMsgId === msg.id ? 'rgba(184, 134, 11, 0.6)' : 'rgba(173, 216, 230, 0.22)'}`,
-                        color: speakingMsgId === msg.id ? '#F0D078' : '#ADD8E6',
-                        fontSize: '.7rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {speakingMsgId === msg.id ? '⏹ 정지' : '🔊 듣기'}
-                    </button>
-                  )}
                 </div>
               )}
 
@@ -410,7 +419,29 @@ export default function SajuRealtimeChat({
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
               }}>
-                {renderFormattedText(msg.text)}
+                {isAi && speakingMsgId === msg.id ? (
+                  msg.text.split('\n').map((line, lineIdx) => {
+                    const isActive = activeLineIdx === lineIdx;
+                    return (
+                      <div
+                        key={lineIdx}
+                        data-tts-active={isActive ? 'true' : undefined}
+                        style={{
+                          background: isActive ? 'rgba(173, 216, 230, 0.12)' : 'transparent',
+                          borderLeft: isActive ? '2px solid #F0D078' : '2px solid transparent',
+                          paddingLeft: isActive ? 8 : 0,
+                          borderRadius: 4,
+                          transition: 'background 0.2s ease',
+                          minHeight: line ? undefined : '0.6em',
+                        }}
+                      >
+                        {renderFormattedText(line)}
+                      </div>
+                    );
+                  })
+                ) : (
+                  renderFormattedText(msg.text)
+                )}
                 {msg.isStreaming && (
                   <span style={{
                     display: 'inline-block',
@@ -429,6 +460,48 @@ export default function SajuRealtimeChat({
 
         <div ref={chatBottomRef} />
       </div>
+
+      {/* ─── 하단 음성 재생 컨트롤 바 (항시 정지 가능) ─── */}
+      {ttsSupported && (() => {
+        const latestAiMsg = [...messages].reverse().find((m) => m.sender === 'ai' && !m.isStreaming && m.text);
+        if (!latestAiMsg) return null;
+        const isPlaying = speakingMsgId !== null;
+        return (
+          <div style={{
+            padding: '8px 16px',
+            background: isPlaying ? 'rgba(184, 134, 11, 0.14)' : 'rgba(10, 25, 49, 0.75)',
+            borderTop: '1px solid rgba(173, 216, 230, 0.14)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}>
+            <span style={{ fontSize: '.76rem', color: isPlaying ? '#F0D078' : '#ADD8E6', fontWeight: 600 }}>
+              {isPlaying
+                ? `${COUNSELOR_EMOJI[counselorName]} ${counselorName} 도사가 읽어주는 중 (${ttsProgress.current}/${ttsProgress.total})`
+                : `${COUNSELOR_EMOJI[counselorName]} ${counselorName} 도사 음성으로 편하게 들어보세요`}
+            </span>
+            <button
+              type="button"
+              onClick={() => (isPlaying ? stopTts() : toggleTts(latestAiMsg.id, latestAiMsg.text))}
+              aria-label={isPlaying ? '음성 읽기 정지' : '음성으로 듣기'}
+              style={{
+                padding: '5px 12px',
+                borderRadius: 16,
+                background: isPlaying ? '#B8860B' : 'rgba(173, 216, 230, 0.14)',
+                border: `1px solid ${isPlaying ? '#F0D078' : 'rgba(173, 216, 230, 0.3)'}`,
+                color: isPlaying ? '#fff' : '#e2edff',
+                fontSize: '.76rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              {isPlaying ? '⏹ 정지' : '🔊 듣기'}
+            </button>
+          </div>
+        );
+      })()}
 
       {/* ─── 하단 퀵 질문 칩스 (상황 맞춤 질의) ─── */}
       <div style={{

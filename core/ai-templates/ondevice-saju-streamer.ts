@@ -50,6 +50,8 @@ export async function streamOnDeviceSajuFortune(
         questionTopic = 'wealth';
       } else if (qOnly.includes('이직') || qOnly.includes('직장') || qOnly.includes('사업') || qOnly.includes('창업') || qOnly.includes('승진') || qOnly.includes('진로')) {
         questionTopic = 'career';
+      } else if (qOnly.includes('궁합') || qOnly.includes('상성') || qOnly.includes('케미') || qOnly.includes('찰떡')) {
+        questionTopic = 'compatibility';
       } else if (qOnly.includes('인연') || qOnly.includes('애정') || qOnly.includes('배우자') || qOnly.includes('결혼') || qOnly.includes('연애')) {
         questionTopic = 'love';
       } else if (qOnly.includes('대운') || qOnly.includes('전성기') || qOnly.includes('황금기') || qOnly.includes('운세')) {
@@ -210,6 +212,37 @@ export async function streamOnDeviceSajuFortune(
         `성과와 근거를 문서·수치로 명확히 남기고, 협업 과정에서는 공을 주변과 나누면 신뢰와 평판이 함께 올라갑니다.\n\n` +
         `3. 사업 및 부업 시 고려사항:\n` +
         `초기 고정비가 낮은 온라인·지식 기반 프로젝트로 작게 검증한 뒤 확장하는 전략이 리스크를 크게 줄여줍니다.`;
+    } else if (questionTopic === 'compatibility') {
+      const GOOD_ZODIAC_BY_STEM = [
+        '원숭이(신)띠, 용(진)띠, 쥐(자)띠',
+        '개(술)띠, 말(오)띠, 돼지(해)띠',
+        '호랑이(인)띠, 말(오)띠, 개(술)띠',
+        '말(오)띠, 개(술)띠, 호랑이(인)띠',
+        '닭(유)띠, 뱀(사)띠, 소(축)띠',
+        '닭(유)띠, 뱀(사)띠, 소(축)띠',
+        '뱀(사)띠, 닭(유)띠, 소(축)띠',
+        '뱀(사)띠, 닭(유)띠, 소(축)띠',
+        '원숭이(신)띠, 쥐(자)띠, 용(진)띠',
+        '토끼(묘)띠, 돼지(해)띠, 양(미)띠',
+      ];
+      const COMPAT_ELEM_BY_ELEM = [
+        '수(水) · 화(火) 기운 — 나를 키워주고 열정을 함께 나누는 파트너',
+        '목(木) · 토(土) 기운 — 내 에너지를 따뜻하게 받아주고 중심을 잡아주는 파트너',
+        '화(火) · 금(金) 기운 — 서로 신뢰를 쌓고 현실적인 결실을 함께 만드는 파트너',
+        '토(土) · 수(水) 기운 — 차분하게 내 편이 되어주고 유연하게 소통하는 파트너',
+        '금(金) · 목(木) 기운 — 맑은 기준을 세워주고 함께 성장해 나가는 파트너',
+      ];
+      const goodZodiac = GOOD_ZODIAC_BY_STEM[dayStemIdx] || GOOD_ZODIAC_BY_STEM[0];
+      const compatElem = COMPAT_ELEM_BY_ELEM[dayElemIdx] || COMPAT_ELEM_BY_ELEM[0];
+
+      fullText = `💞 [${sKo}${bKo}(${sH}${bH}) 일주 맞춤 궁합 분석]\n\n` +
+        `**${sKo}${bKo}(${sH}${bH})** 일주는 ${elemName} 기운을 바탕으로 **${prof.loveTrait}**입니다.\n\n` +
+        `1. 잘 맞는 오행 궁합:\n` +
+        `• **${compatElem}**와 가장 안정적인 합을 이룹니다.\n\n` +
+        `2. 궁합이 좋은 띠:\n` +
+        `• **${goodZodiac}**와 기운의 결이 잘 맞아 편안하고 오래가는 인연이 되기 쉽습니다.\n\n` +
+        `3. 두 사람 사이를 더 단단하게 만드는 팁:\n` +
+        `${isWeak ? '상대방의 든든한 지지와 배려를 받을 때 안정감이 커지므로, 혼자 참기보다 솔직한 감정 표현이 궁합을 살립니다.' : '주도권이 강해질 수 있는 만큼 상대방의 속도와 의견을 한 번 더 기다려 줄 때 최고의 케미가 발휘됩니다.'}`;
     } else if (questionTopic === 'love') {
       fullText = `🤝 [인연의 흐름 & 애정운 심층 분석]\n\n` +
         `**${sKo}${bKo}(${sH}${bH})** 일주는 **${prof.loveTrait}**입니다.\n\n` +

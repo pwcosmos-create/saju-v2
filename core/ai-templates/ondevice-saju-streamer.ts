@@ -36,9 +36,19 @@ export async function streamOnDeviceSajuFortune(
       const qMatch = pStr.match(/\[추가 상담 질문\]\s*([\s\S]*?)(?:\n\s*\[내담자|$)/);
       const qOnly = qMatch ? qMatch[1] : pStr;
 
-      if (qOnly.includes('재물') || qOnly.includes('자산') || qOnly.includes('돈') || qOnly.includes('투자')) {
+      if (qOnly.includes('건강') || qOnly.includes('아프') || qOnly.includes('체력') || qOnly.includes('질병') || qOnly.includes('수면') || qOnly.includes('피로')) {
+        questionTopic = 'health';
+      } else if (qOnly.includes('시험') || qOnly.includes('합격') || qOnly.includes('공부') || qOnly.includes('자격증') || qOnly.includes('공무원') || qOnly.includes('학업')) {
+        questionTopic = 'study';
+      } else if (qOnly.includes('인간관계') || qOnly.includes('상사') || qOnly.includes('동료') || qOnly.includes('대인') || qOnly.includes('갈등') || qOnly.includes('가족')) {
+        questionTopic = 'relationship';
+      } else if (qOnly.includes('이사') || qOnly.includes('이동') || qOnly.includes('유학') || qOnly.includes('해외') || qOnly.includes('변화')) {
+        questionTopic = 'move';
+      } else if (qOnly.includes('재능') || qOnly.includes('강점') || qOnly.includes('적성') || qOnly.includes('장점')) {
+        questionTopic = 'talent';
+      } else if (qOnly.includes('재물') || qOnly.includes('자산') || qOnly.includes('돈') || qOnly.includes('투자') || qOnly.includes('재테크') || qOnly.includes('주식') || qOnly.includes('부동산')) {
         questionTopic = 'wealth';
-      } else if (qOnly.includes('이직') || qOnly.includes('직장') || qOnly.includes('사업') || qOnly.includes('승진') || qOnly.includes('진로')) {
+      } else if (qOnly.includes('이직') || qOnly.includes('직장') || qOnly.includes('사업') || qOnly.includes('창업') || qOnly.includes('승진') || qOnly.includes('진로')) {
         questionTopic = 'career';
       } else if (qOnly.includes('인연') || qOnly.includes('애정') || qOnly.includes('배우자') || qOnly.includes('결혼') || qOnly.includes('연애')) {
         questionTopic = 'love';
@@ -121,6 +131,7 @@ export async function streamOnDeviceSajuFortune(
       direction: '동쪽',
       luckyNum: '3, 8',
       habit: '아침 햇빛을 받으며 가볍게 스트레칭하거나 녹색 식물을 책상 곁에 두는 것',
+      healthCare: '간·담, 눈의 피로, 근육·관절의 뭉침을 주의하고 스트레칭과 충분한 수면을 챙기는 것',
     },
     { // 1: 화(火)
       wealthTrait: '열정과 표현력, 대중적 감각으로 수익을 끌어당기는 확산형',
@@ -131,6 +142,7 @@ export async function streamOnDeviceSajuFortune(
       direction: '남쪽',
       luckyNum: '2, 7',
       habit: '잠시 호흡을 고르며 차분히 메모하는 루틴으로 과열된 판단을 식히는 것',
+      healthCare: '심혈관·혈압·수면 리듬과 과열성 스트레스를 관리하고 카페인·야식을 줄이는 것',
     },
     { // 2: 토(土)
       wealthTrait: '신뢰와 축적을 바탕으로 부동산·실물 자산을 단단히 쌓는 안정형',
@@ -141,6 +153,7 @@ export async function streamOnDeviceSajuFortune(
       direction: '중앙·남서쪽',
       luckyNum: '5, 10',
       habit: '생활 공간을 정갈하게 정돈하고 규칙적인 식사·수면 리듬을 지키는 것',
+      healthCare: '위장·소화기 계통과 식습관 불균형을 조심하고 규칙적인 식사와 가벼운 걷기를 유지하는 것',
     },
     { // 3: 금(金)
       wealthTrait: '냉철한 기준과 실속 있는 결단력으로 자산을 지키는 정밀형',
@@ -151,6 +164,7 @@ export async function streamOnDeviceSajuFortune(
       direction: '서쪽',
       luckyNum: '4, 9',
       habit: '불필요한 물건과 일정을 비우고 맑은 공기를 마시며 호흡을 깊게 하는 것',
+      healthCare: '폐·기관지·호흡기와 피부 건조함을 신경 쓰고 실내 습도와 유산소 호흡 운동을 챙기는 것',
     },
     { // 4: 수(水)
       wealthTrait: '유연한 통찰력과 정보 감각으로 흐름을 읽고 기회를 잡는 지혜형',
@@ -161,12 +175,16 @@ export async function streamOnDeviceSajuFortune(
       direction: '북쪽',
       luckyNum: '1, 6',
       habit: '따뜻한 물이나 차를 자주 마시고 밤에는 조명을 낮춰 깊은 수면을 취하는 것',
+      healthCare: '신장·방광·부종과 하체 냉증, 수면 부족을 주의하고 따뜻한 수분 섭취와 보온을 챙기는 것',
     },
   ];
   const prof = ELEM_PROFILES[dayElemIdx] || ELEM_PROFILES[0];
   const strengthStrategy = isWeak
     ? '신약(身弱)한 편이므로 무리한 레버리지나 단독 확장보다 현금 흐름·안전 자산 비중을 높이고 든든한 조력자·시스템을 활용하는 것이 유리합니다.'
     : '신강(身强)한 편이므로 주체적인 실행력을 살려 실력을 수익 파이프라인으로 연결하되, 과감한 투자 후 수익 확정 기준을 함께 세우는 것이 좋습니다.';
+  const generalAdvice = isWeak
+    ? '신약(身弱)한 편이므로 혼자 모든 부담을 떠안기보다 체력과 컨디션을 먼저 챙기고, 검증된 파트너·시스템의 도움을 함께 활용하는 선택이 유리합니다.'
+    : '신강(身强)한 편이므로 주체적인 추진력을 살려 먼저 실행하되, 중요한 결정 앞에서는 주변의 객관적인 의견을 한 번 더 점검하는 균형이 좋습니다.';
 
   let fullText = '';
 
@@ -220,10 +238,46 @@ export async function streamOnDeviceSajuFortune(
         `책상과 침실의 **${prof.direction}** 방향을 깔끔하게 정돈하고, 아침 환기로 정체된 공기를 순환시켜 주세요.\n\n` +
         `3. 일상 개운 행동:\n` +
         `${prof.habit}이(가) ${elemName} 기운의 순환과 컨디션 회복에 큰 도움이 됩니다.`;
+    } else if (questionTopic === 'health') {
+      fullText = `🌿 [${sKo}${bKo}(${sH}${bH}) 일주 건강운 & 라이프케어]\n\n` +
+        `타고난 **${elemName}** 기운(${isWeak ? '신약' : '신강'})을 기준으로 볼 때, 건강 관리의 핵심은 **${prof.healthCare}**입니다.\n\n` +
+        `1. 올해(${currentYear} 丙午년) 컨디션 흐름:\n` +
+        `${isWeak ? '체력 소모가 빨라질 수 있으므로 수면 시간 확보와 무리한 야근·과로 방지가 최우선입니다.' : '활동량이 늘어나는 만큼 열기와 피로가 쌓이기 쉬워, 주 2~3회 규칙적인 땀 배출과 휴식 루틴이 좋습니다.'}\n\n` +
+        `2. 일상 관리 팁:\n` +
+        `• ${prof.habit}이(가) 오행 순환을 돕습니다.\n` +
+        `• 정기 검진으로 작은 신호를 미리 확인하고, 계절이 바뀔 때마다 수면·식사 시간을 일정하게 유지하세요.`;
+    } else if (questionTopic === 'study') {
+      fullText = `📚 [시험·자격증·합격운 심층 분석]\n\n` +
+        `**${sKo}${bKo}(${sH}${bH})** 명식은 **${keywords.join(', ')}** 기질이 있어, 목표와 마감 기한이 명확할수록 집중력이 크게 올라갑니다.\n\n` +
+        `1. 합격 확률을 높이는 공부 전략:\n` +
+        `${isWeak ? '기출문제와 핵심 요약 위주로 범위를 좁혀 반복 회독하고, 체력이 떨어지지 않도록 수면 루틴을 지키는 것이 유리합니다.' : '넓은 범위를 빠르게 1회독한 뒤 오답 노트와 실전 모의고사로 약점을 정면 돌파하는 방식이 잘 맞습니다.'}\n\n` +
+        `2. 집중력을 높이는 환경 세팅:\n` +
+        `책상 방향을 **${prof.direction}**으로 정돈하고, 공부할 때 **${prof.color}** 문구류나 소품을 곁에 두면 심리적 안정과 몰입에 도움이 됩니다.`;
+    } else if (questionTopic === 'relationship') {
+      fullText = `🤝 [대인관계·상사·조직 갈등 해법]\n\n` +
+        `**${sKo}${bKo}(${sH}${bH})** 일주는 **${prof.loveTrait}**이며, 관계에서 신뢰와 기준을 중요하게 여깁니다.\n\n` +
+        `1. 상사·동료와의 거리 조절법:\n` +
+        `감정적으로 부딪히기보다 요청 사항과 진행 상황을 짧은 글·메모로 먼저 정리해 공유하면 불필요한 오해를 크게 줄일 수 있습니다.\n\n` +
+        `2. 나를 지키는 대화 원칙:\n` +
+        `${isWeak ? '상대의 반응에 과하게 눈치 보기보다, 가능한 범위와 일정을 차분하고 분명하게 선 긋는 연습이 필요합니다.' : '내 기준을 곧바로 밀어붙이기보다 상대의 입장을 한 번 먼저 요약해 주면 갈등이 훨씬 부드럽게 풀립니다.'}`;
+    } else if (questionTopic === 'move') {
+      fullText = `🧭 [이사·이동·새로운 변화 운세]\n\n` +
+        `**${sKo}${bKo}(${sH}${bH})** 명식(${elemName} · ${isWeak ? '신약' : '신강'}) 기준으로 새로운 공간과 변화의 흐름을 짚어드립니다.\n\n` +
+        `1. 이동·변화 판단 기준:\n` +
+        `${isWeak ? '급하게 환경을 바꾸기보다 계약 조건·교통·생활 인프라를 꼼꼼히 비교한 뒤 안정적으로 옮기는 편이 유리합니다.' : '정체된 흐름을 깨고 새로운 활력을 얻기에 좋은 시기이므로, 목적지가 분명하다면 과감히 움직여도 좋습니다.'}\n\n` +
+        `2. 잘 맞는 방위와 공간 팁:\n` +
+        `일주와 조화를 이루는 방위는 **${prof.direction}**이며, 채광과 환기가 잘되는 집·공간을 선택하시면 기운이 빠르게 안정됩니다.`;
+    } else if (questionTopic === 'talent') {
+      fullText = `💎 [${sKo}${bKo}(${sH}${bH}) 일주 핵심 재능과 강점]\n\n` +
+        `당신의 가장 두드러진 재능 키워드는 **${keywords.join(', ')}**이며, ${elemName} 기운을 바탕으로 **${prof.careerFit}**에서 남다른 성과를 냅니다.\n\n` +
+        `1. 타고난 무기:\n` +
+        `${prof.wealthTrait}의 면모가 있어, 한 분야를 꾸준히 파고들수록 대체 불가능한 전문성으로 자리 잡습니다.\n\n` +
+        `2. 재능을 결과로 바꾸는 법:\n` +
+        `${generalAdvice}`;
     } else {
       fullText = `🔮 [1:1 실시간 사주 심층 답변]\n\n` +
         `당신의 **${sKo}${bKo}(${sH}${bH})** 일주(${elemName} · ${isWeak ? '신약' : '신강'}) 명식을 바탕으로 질문하신 내용을 분석했습니다.\n\n` +
-        `기본 기질인 **${keywords.join(', ')}** 강점을 살리되, ${strengthStrategy}\n\n` +
+        `기본 기질인 **${keywords.join(', ')}** 강점을 살리되, ${generalAdvice}\n\n` +
         `지금 고민하시는 사안은 조급히 결론 내리기보다 핵심 조건을 2~3가지로 정리한 뒤 판단하실 때 가장 후회 없는 선택으로 이어집니다. ✨`;
     }
   } else {

@@ -210,7 +210,7 @@ fetchLlmStream(body)
 
 ## 13. 배포
 
-- Oracle VM `ubuntu@168.107.31.153`
+- Oracle VM `ubuntu@168.107.44.223`
 - `/home/ubuntu/saju-v2`, PM2 `saju-v2`, port **3001**
 - `bash scripts/deploy-oracle.sh` (stop → rm .next → build → start)
 

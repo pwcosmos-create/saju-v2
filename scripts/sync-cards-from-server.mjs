@@ -24,7 +24,7 @@ const ifStale = args.has('--if-stale');
 const failSoft = args.has('--fail-soft');
 const quiet = args.has('--quiet') || process.env.SYNC_CARDS_QUIET === '1';
 
-const host = process.env.SAJU_SSH_HOST || 'ubuntu@168.107.31.153';
+const host = process.env.SAJU_SSH_HOST || 'ubuntu@168.107.44.223';
 const keyRaw = process.env.SAJU_SSH_KEY || path.join(os.homedir(), '.ssh', 'shinserver.key');
 const key = keyRaw.startsWith('~') ? path.join(os.homedir(), keyRaw.slice(1)) : keyRaw;
 const remote =

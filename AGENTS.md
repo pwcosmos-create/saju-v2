@@ -9,7 +9,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 ### Homepage (Oracle)
 
 - Production server: Oracle Cloud VM.
-- SSH target: `ubuntu@168.107.31.153` (identity file typically `~/.ssh/shinserver.key`).
+- SSH target: `ubuntu@168.107.44.223` (identity file typically `~/.ssh/shinserver.key`).
 - App directory on server: `/home/ubuntu/saju-v2`.
 - Runtime/process manager: PM2, app name `saju-v2`.
 - Active runtime port is `3001` (current PM2 start command: `npm start -- -p 3001`).

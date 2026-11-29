@@ -219,7 +219,7 @@ app/counsel/
 
 ## 8. 배포 (Oracle)
 
-- SSH: `ubuntu@168.107.31.153`, dir: `/home/ubuntu/saju-v2`
+- SSH: `ubuntu@168.107.44.223`, dir: `/home/ubuntu/saju-v2`
 - PM2: `saju-v2`, port `3001`
 - 배포: `bash scripts/deploy-oracle.sh`
 - 확인: `https://saju.coupax.co.kr/saju`

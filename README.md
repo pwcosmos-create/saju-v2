@@ -54,7 +54,7 @@ NEXT_PUBLIC_FEEDBACK_URL=...   # 선택(외부 수집 엔드포인트)
 
 이 프로젝트의 홈페이지 운영 서버는 Oracle Cloud VM입니다.
 
-- 서버: `ubuntu@168.107.31.153`
+- 서버: `ubuntu@168.107.44.223`
 - 운영 경로: `/home/ubuntu/saju-v2`
 - 프로세스 매니저: PM2
 - 앱 프로세스명: `saju-v2`
@@ -64,7 +64,7 @@ NEXT_PUBLIC_FEEDBACK_URL=...   # 선택(외부 수집 엔드포인트)
 배포 기본 절차:
 
 ```bash
-ssh -i ~/.ssh/shinserver.key ubuntu@168.107.31.153
+ssh -i ~/.ssh/shinserver.key ubuntu@168.107.44.223
 cd /home/ubuntu/saju-v2
 git pull origin main
 npm install

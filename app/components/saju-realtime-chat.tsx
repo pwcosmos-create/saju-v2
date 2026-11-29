@@ -41,6 +41,20 @@ const ELEM_COLORS: Record<string, string> = {
   '수': '#90b8f0',
 };
 
+function renderFormattedText(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={i} style={{ color: '#F0D078', fontWeight: 700 }}>
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
+
 export default function SajuRealtimeChat({
   result,
   streamText,
@@ -324,7 +338,7 @@ export default function SajuRealtimeChat({
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
               }}>
-                {msg.text}
+                {renderFormattedText(msg.text)}
                 {msg.isStreaming && (
                   <span style={{
                     display: 'inline-block',

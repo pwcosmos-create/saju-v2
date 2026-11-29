@@ -32,16 +32,19 @@ export async function streamOnDeviceSajuFortune(
       const pStr = promptOrResult;
       isQuestionMode = pStr.includes('[추가 상담 질문]') || pStr.includes('질문') || pStr.includes('물어보기');
 
-      // 질문 주제 판별
-      if (pStr.includes('재물') || pStr.includes('자산') || pStr.includes('돈') || pStr.includes('투자')) {
+      // 질문 주제 판별: [추가 상담 질문] 본문만 분리해 이전 풀이 텍스트의 '재물' 등에 오탐되지 않도록 함
+      const qMatch = pStr.match(/\[추가 상담 질문\]\s*([\s\S]*?)(?:\n\s*\[내담자|$)/);
+      const qOnly = qMatch ? qMatch[1] : pStr;
+
+      if (qOnly.includes('재물') || qOnly.includes('자산') || qOnly.includes('돈') || qOnly.includes('투자')) {
         questionTopic = 'wealth';
-      } else if (pStr.includes('이직') || pStr.includes('직장') || pStr.includes('사업') || pStr.includes('승진') || pStr.includes('진로')) {
+      } else if (qOnly.includes('이직') || qOnly.includes('직장') || qOnly.includes('사업') || qOnly.includes('승진') || qOnly.includes('진로')) {
         questionTopic = 'career';
-      } else if (pStr.includes('인연') || pStr.includes('애정') || pStr.includes('배우자') || pStr.includes('결혼') || pStr.includes('연애')) {
+      } else if (qOnly.includes('인연') || qOnly.includes('애정') || qOnly.includes('배우자') || qOnly.includes('결혼') || qOnly.includes('연애')) {
         questionTopic = 'love';
-      } else if (pStr.includes('대운') || pStr.includes('전성기') || pStr.includes('황금기') || pStr.includes('운세')) {
+      } else if (qOnly.includes('대운') || qOnly.includes('전성기') || qOnly.includes('황금기') || qOnly.includes('운세')) {
         questionTopic = 'daeun';
-      } else if (pStr.includes('개운') || pStr.includes('보완') || pStr.includes('행운') || pStr.includes('방위') || pStr.includes('색상')) {
+      } else if (qOnly.includes('개운') || qOnly.includes('보완') || qOnly.includes('행운') || qOnly.includes('방위') || qOnly.includes('색상')) {
         questionTopic = 'advice';
       } else if (isQuestionMode) {
         questionTopic = 'general';

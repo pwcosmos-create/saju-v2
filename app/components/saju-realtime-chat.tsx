@@ -8,11 +8,12 @@
  */
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import type { SajuResult } from '../../core/pillar-calc/main-calculator';
+import { calculate as calculateSaju, type SajuResult } from '../../core/pillar-calc/main-calculator';
 import { STEMS, BRANCHES, STEMS_H, BRANCHES_H, STEM_ELEM, ELEM_NAMES } from '../../core/pillar-calc/korean-calendar-engine';
 import { calcStrength, classifyElements, getSipsin } from '../../core/daily-fortune/classifier';
 import { getIljooDesc } from '../../core/interpretation-db/matcher';
 import { COUNSELOR_NAMES, COUNSELOR_BROWSER_VOICE_GENDER, type CounselorName } from '../../core/counselor-config';
+import { evaluatePairCompatibility, type CompatRelation } from '../../core/compatibility/pair-matcher';
 
 function cleanTextForTts(text: string): string {
   return text
@@ -112,6 +113,14 @@ export default function SajuRealtimeChat({
   const [activeLineIdx, setActiveLineIdx] = useState<number | null>(null);
   const [ttsProgress, setTtsProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
   const [ttsSupported, setTtsSupported] = useState(false);
+  const [showPairCompat, setShowPairCompat] = useState(false);
+  const [partnerName, setPartnerName] = useState('');
+  const [partnerRelation, setPartnerRelation] = useState<CompatRelation>('love');
+  const [partnerGender, setPartnerGender] = useState<'여' | '남'>('여');
+  const [partnerYear, setPartnerYear] = useState('');
+  const [partnerMonth, setPartnerMonth] = useState('1');
+  const [partnerDay, setPartnerDay] = useState('1');
+  const [pairError, setPairError] = useState('');
   const ttsSessionRef = useRef(0);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -522,9 +531,209 @@ export default function SajuRealtimeChat({
         background: 'rgba(0, 0, 0, 0.25)',
         borderTop: '1px solid rgba(255, 255, 255, 0.05)',
       }}>
-        <div style={{ fontSize: '.72rem', color: '#8899aa', marginBottom: 8, fontWeight: 600 }}>
-          💡 바로 물어보기 (1:1 맞춤 상황 풀이)
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
+          <span style={{ fontSize: '.72rem', color: '#8899aa', fontWeight: 600 }}>
+            💡 바로 물어보기 (1:1 맞춤 상황 풀이)
+          </span>
+          <button
+            type="button"
+            disabled={isStreaming}
+            onClick={() => {
+              setPairError('');
+              setShowPairCompat((v) => !v);
+            }}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 14,
+              background: showPairCompat ? 'rgba(184, 134, 11, 0.25)' : 'rgba(173, 216, 230, 0.12)',
+              border: `1px solid ${showPairCompat ? '#F0D078' : 'rgba(173, 216, 230, 0.28)'}`,
+              color: showPairCompat ? '#F0D078' : '#ADD8E6',
+              fontSize: '.72rem',
+              fontWeight: 700,
+              cursor: isStreaming ? 'not-allowed' : 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            {showPairCompat ? '✕ 궁합 닫기' : '💞 2인 궁합 비교'}
+          </button>
         </div>
+
+        {showPairCompat && result && (
+          <div style={{
+            marginBottom: 10,
+            padding: '12px',
+            borderRadius: 12,
+            background: 'rgba(10, 25, 49, 0.9)',
+            border: '1px solid rgba(184, 134, 11, 0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => setPartnerRelation('love')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 12,
+                  border: `1px solid ${partnerRelation === 'love' ? '#F0D078' : 'rgba(255,255,255,0.15)'}`,
+                  background: partnerRelation === 'love' ? 'rgba(184,134,11,0.28)' : 'transparent',
+                  color: partnerRelation === 'love' ? '#F0D078' : '#ccc',
+                  fontSize: '.74rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                💞 연인·결혼
+              </button>
+              <button
+                type="button"
+                onClick={() => setPartnerRelation('work')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 12,
+                  border: `1px solid ${partnerRelation === 'work' ? '#F0D078' : 'rgba(255,255,255,0.15)'}`,
+                  background: partnerRelation === 'work' ? 'rgba(184,134,11,0.28)' : 'transparent',
+                  color: partnerRelation === 'work' ? '#F0D078' : '#ccc',
+                  fontSize: '.74rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                🤝 직장 동료·동업
+              </button>
+              <input
+                type="text"
+                value={partnerName}
+                onChange={(e) => setPartnerName(e.target.value)}
+                placeholder="상대 호칭 (예: 김대리, 연인)"
+                style={{
+                  flex: 1,
+                  minWidth: 110,
+                  padding: '5px 9px',
+                  borderRadius: 8,
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.15)',
+                  color: '#fff',
+                  fontSize: '.76rem',
+                  outline: 'none',
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                aria-label="상대방 성별"
+                value={partnerGender}
+                onChange={(e) => setPartnerGender(e.target.value as '여' | '남')}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: '#0f223d',
+                  border: '1px solid rgba(255,255,255,0.15)',
+                  color: '#fff',
+                  fontSize: '.76rem',
+                }}
+              >
+                <option value="여">여성</option>
+                <option value="남">남성</option>
+              </select>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={partnerYear}
+                onChange={(e) => setPartnerYear(e.target.value)}
+                placeholder="출생년도 (1992)"
+                min={1900}
+                max={2100}
+                style={{
+                  flex: 1,
+                  minWidth: 96,
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.15)',
+                  color: '#fff',
+                  fontSize: '.76rem',
+                  outline: 'none',
+                }}
+              />
+              <select
+                aria-label="상대방 출생월"
+                value={partnerMonth}
+                onChange={(e) => setPartnerMonth(e.target.value)}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: '#0f223d',
+                  border: '1px solid rgba(255,255,255,0.15)',
+                  color: '#fff',
+                  fontSize: '.76rem',
+                }}
+              >
+                {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                  <option key={m} value={String(m)}>{m}월</option>
+                ))}
+              </select>
+              <select
+                aria-label="상대방 출생일"
+                value={partnerDay}
+                onChange={(e) => setPartnerDay(e.target.value)}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: '#0f223d',
+                  border: '1px solid rgba(255,255,255,0.15)',
+                  color: '#fff',
+                  fontSize: '.76rem',
+                }}
+              >
+                {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={String(d)}>{d}일</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const y = Number(partnerYear);
+                  const m = Number(partnerMonth);
+                  const d = Number(partnerDay);
+                  if (!Number.isInteger(y) || y < 1900 || y > 2100) {
+                    setPairError('상대방 출생년도를 1900~2100 사이로 입력해 주세요.');
+                    return;
+                  }
+                  setPairError('');
+                  const label = partnerName.trim() || '상대방';
+                  const ptRes = calculateSaju({ year: y, month: m, day: d, hourTotalMin: -1, gender: partnerGender });
+                  const report = evaluatePairCompatibility(result, ptRes, partnerRelation, label);
+                  const userLabel = `${partnerRelation === 'work' ? '직장·협업' : '연애·인연'} 궁합 비교: ${label} (${y}.${m}.${d} 양력 · ${partnerGender}성)`;
+                  setMessages((prev) => [
+                    ...prev,
+                    { id: `user-pair-${Date.now()}`, sender: 'user', text: userLabel },
+                    { id: `ai-pair-${Date.now() + 1}`, sender: 'ai', text: report.summaryText, isStreaming: false },
+                  ]);
+                  setShowPairCompat(false);
+                }}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  background: 'linear-gradient(135deg, #B8860B 0%, #946C06 100%)',
+                  border: 'none',
+                  color: '#fff',
+                  fontSize: '.76rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                궁합 보기
+              </button>
+            </div>
+            {pairError && (
+              <div style={{ fontSize: '.72rem', color: '#ff8a8a' }}>{pairError}</div>
+            )}
+          </div>
+        )}
         <div style={{
           display: 'flex',
           gap: 8,

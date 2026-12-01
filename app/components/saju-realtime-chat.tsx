@@ -17,10 +17,12 @@ import { evaluatePairCompatibility, type CompatRelation } from '../../core/compa
 
 function cleanTextForTts(text: string): string {
   return text
-    .replace(/\*\*/g, '')
-    .replace(/[━─◆•✨💰💼🤝🌟🔮🌿📚🧭💎🌸🌙]/g, ' ')
-    .replace(/\[[^\]]+\]/g, (m) => m.slice(1, -1))
     .replace(/\([^)]*\)/g, '') // 괄호 (...) 안의 내용은 읽지 않음
+    .replace(/\[\d+\]/g, ' ') // [1], [2] 번호 태그 제거
+    .replace(/\[[^\]]+\]/g, (m) => m.slice(1, -1))
+    .replace(/(^|\s)\d+\.(?=\s|$)/g, ' ') // "1. ", "2. " 등 목록 번호 건너뛰기
+    .replace(/[·—→↔×:]/g, ' ') // 구분 특수문자 자연스럽게 띄어 읽기
+    .replace(/[^\uAC00-\uD7A3\u3131-\u318Ea-zA-Z0-9\s.,!?%]/g, ' ') // 이모지 및 기타 특수문자 제거
     .replace(/\s+/g, ' ')
     .trim();
 }

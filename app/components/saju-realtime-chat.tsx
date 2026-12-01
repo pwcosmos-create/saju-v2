@@ -20,7 +20,7 @@ function cleanTextForTts(text: string): string {
     .replace(/\*\*/g, '')
     .replace(/[━─◆•✨💰💼🤝🌟🔮🌿📚🧭💎🌸🌙]/g, ' ')
     .replace(/\[[^\]]+\]/g, (m) => m.slice(1, -1))
-    .replace(/\([^)]*[一-龥]+[^)]*\)/g, '') // 한자 병기 (甲子) 등 제거해 자연스럽게 읽기
+    .replace(/\([^)]*\)/g, '') // 괄호 (...) 안의 내용은 읽지 않음
     .replace(/\s+/g, ' ')
     .trim();
 }

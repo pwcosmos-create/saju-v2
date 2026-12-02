@@ -16,8 +16,54 @@ import {
 } from '../../lib/toss-counsel-iap';
 
 const APPS_IN_TOSS = process.env.NEXT_PUBLIC_APPS_IN_TOSS === '1';
+const TOSS_CLIENT_KEY = process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY?.trim() || '';
 const SUCCESS_HOLD_MS = 2200;
 const PAYMENT_TIMEOUT_MS = 120_000;
+
+type TossPaymentInstance = {
+  requestPayment: (params: {
+    method: 'CARD';
+    amount: { currency: 'KRW'; value: number };
+    orderId: string;
+    orderName: string;
+    successUrl: string;
+    failUrl: string;
+  }) => Promise<void>;
+};
+
+type TossPaymentsFactory = (clientKey: string) => {
+  payment: (opts: { customerKey: string }) => TossPaymentInstance;
+};
+
+let tossSdkPromise: Promise<TossPaymentsFactory> | null = null;
+
+function loadTossPaymentsSdk(): Promise<TossPaymentsFactory> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('브라우저 환경에서만 결제가 가능합니다.'));
+  }
+  const win = window as Window & { TossPayments?: TossPaymentsFactory };
+  if (win.TossPayments) return Promise.resolve(win.TossPayments);
+  if (tossSdkPromise) return tossSdkPromise;
+
+  tossSdkPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://js.tosspayments.com/v2/standard';
+    script.async = true;
+    script.onload = () => {
+      if (win.TossPayments) resolve(win.TossPayments);
+      else {
+        tossSdkPromise = null;
+        reject(new Error('TossPayments SDK 초기화에 실패했습니다.'));
+      }
+    };
+    script.onerror = () => {
+      tossSdkPromise = null;
+      reject(new Error('TossPayments SDK 스크립트를 불러오지 못했습니다.'));
+    };
+    document.head.appendChild(script);
+  });
+  return tossSdkPromise;
+}
 
 type PaymentPhase = 'select' | 'paying' | 'success';
 
@@ -214,9 +260,38 @@ export default function PaymentModal({
         } else {
           setPhase('select');
         }
+      } else if (TOSS_CLIENT_KEY) {
+        const TossPayments = await loadTossPaymentsSdk();
+        let customerKey = window.localStorage.getItem('saju_toss_customer_key');
+        if (!customerKey) {
+          customerKey = `cust_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          window.localStorage.setItem('saju_toss_customer_key', customerKey);
+        }
+        const payment = TossPayments(TOSS_CLIENT_KEY).payment({ customerKey });
+        const returnBase = new URL(window.location.href);
+        returnBase.searchParams.delete('tossPay');
+        returnBase.searchParams.delete('paymentKey');
+        returnBase.searchParams.delete('orderId');
+        returnBase.searchParams.delete('amount');
+        returnBase.searchParams.delete('code');
+        returnBase.searchParams.delete('message');
+
+        const successUrl = new URL(returnBase.toString());
+        successUrl.searchParams.set('tossPay', 'success');
+        const failUrl = new URL(returnBase.toString());
+        failUrl.searchParams.set('tossPay', 'fail');
+
+        await payment.requestPayment({
+          method: 'CARD',
+          amount: { currency: 'KRW', value: COUNSEL_IAP_SALE_PRICE_10MIN },
+          orderId: `SAJU_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          orderName: `AI 심층 상담 ${COUNSEL_IAP_MINUTES}분`,
+          successUrl: successUrl.toString(),
+          failUrl: failUrl.toString(),
+        });
       } else {
         const proceed = window.confirm(
-          `[테스트 환경] 실제 결제창이 뜰 수 없습니다.\n${COUNSEL_IAP_SALE_PRICE_10MIN.toLocaleString()}원을 결제하시겠습니까?`,
+          `[테스트 환경] 토스 클라이언트 키(NEXT_PUBLIC_TOSS_CLIENT_KEY)가 미설정 상태입니다.\n${COUNSEL_IAP_SALE_PRICE_10MIN.toLocaleString()}원 모의 결제를 진행하시겠습니까?`,
         );
         if (proceed) {
           const res = await fetch('/api/payments/confirm', {
@@ -230,7 +305,10 @@ export default function PaymentModal({
           });
           const data = await res.json();
           if (data.success) finishWithSuccess(COUNSEL_IAP_MINUTES);
-          else setPhase('select');
+          else {
+            setPhase('select');
+            alert(data.message || '결제 승인에 실패했습니다.');
+          }
         } else {
           setPhase('select');
         }

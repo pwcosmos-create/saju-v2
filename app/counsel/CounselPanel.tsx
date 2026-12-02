@@ -63,6 +63,53 @@ export default function CounselPanel({
     sessionStartedAt,
     purchasedMinutes || COUNSEL_IAP_MINUTES,
   );
+  const webConfirmHandledRef = useRef(false);
+  useEffect(() => {
+    if (APPS_IN_TOSS || !result || webConfirmHandledRef.current || typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const tossPay = url.searchParams.get('tossPay');
+    if (!tossPay) return;
+    webConfirmHandledRef.current = true;
+
+    const cleanParams = () => {
+      ['tossPay', 'paymentKey', 'orderId', 'amount', 'code', 'message'].forEach((k) => url.searchParams.delete(k));
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    };
+
+    if (tossPay === 'fail') {
+      const msg = url.searchParams.get('message') || '결제가 취소되었거나 실패했습니다.';
+      cleanParams();
+      alert(msg);
+      return;
+    }
+
+    if (tossPay === 'success') {
+      const paymentKey = url.searchParams.get('paymentKey') || '';
+      const orderId = url.searchParams.get('orderId') || '';
+      const amount = Number(url.searchParams.get('amount') || 0);
+      cleanParams();
+      if (!paymentKey || !orderId || !amount) return;
+
+      void (async () => {
+        try {
+          const res = await fetch('/api/payments/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ paymentKey, orderId, amount }),
+          });
+          const data = await res.json();
+          if (data?.success) {
+            handlePurchaseSuccess(COUNSEL_IAP_MINUTES);
+          } else {
+            alert(data?.message || '결제 승인 검증에 실패했습니다.');
+          }
+        } catch {
+          alert('결제 승인 확인 중 네트워크 오류가 발생했습니다.');
+        }
+      })();
+    }
+  }, [result]);
+
   useEffect(() => {
     if (!APPS_IN_TOSS || !result) return;
     void restorePendingCounselPurchases((total) => {

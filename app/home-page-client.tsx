@@ -17,6 +17,7 @@ import {
 } from '../lib/support-account';
 import { FooterBrandRow, SiteNav } from './site-chrome';
 import { BRAND } from './ui-brand';
+import OhaengMandala3D from './components/ohaeng-mandala-3d';
 
 const APP_VERSION = packageJson.version;
 
@@ -46,8 +47,8 @@ const FEATURES = [
   },
   {
     icon: '📅',
-    title: '월별 운세',
-    desc: `${new Date().getFullYear()}년 월별 운세와 연간 운세 흐름을 탭별로 상세하게 확인하세요.`,
+    title: '월별·신년 운세',
+    desc: `${new Date().getFullYear()}년 월별 운세와 다가오는 ${new Date().getFullYear() + 1}년 신년운세·재물·직장 흐름을 확인하세요.`,
     color: '#90b8f0',
     img: null,
   },
@@ -237,7 +238,7 @@ export default function HomePageClient() {
           border: '1px solid rgba(232, 201, 126, 0.4)',
           fontSize: '.82rem', fontWeight: 700, color: '#e8c97e',
         }}>
-          ✦ 무료 사주팔자 정밀 분석
+          ✦ {new Date().getFullYear() + 1} 신년운세 · 무료 사주팔자 정밀 분석
         </div>
 
         <h1 style={{
@@ -338,6 +339,8 @@ export default function HomePageClient() {
         }}>
           분석·심층 풀이는 무료입니다
         </div>
+
+        <OhaengMandala3D />
 
         {false && !APPS_IN_TOSS && SUPPORT_BANK && SUPPORT_ACCOUNT_NO && (
           <div

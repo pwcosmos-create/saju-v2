@@ -53,7 +53,6 @@ import type { DaeunResult } from '../../core/pillar-calc/grand-fortune';
 import type { Shinsal } from '../../core/pillar-calc/celestial-relations';
 import { preloadSajuRewardedAd, showSajuRewardedAd } from '../../lib/toss-rewarded-ad';
 import CounselPanel from '../counsel/CounselPanel';
-import StickyBannerAd from '../components/sticky-banner-ad';
 import SajuRealtimeChat from '../components/saju-realtime-chat';
 
 // 음력 변환 (클라이언트 전용)
@@ -1025,8 +1024,6 @@ export default function Home() {
         aiSummaryReady={APPS_IN_TOSS ? Boolean(result) : aiFortuneComplete}
       />
       </div>{/* /z-index wrapper */}
-      {/* overflow 래퍼 밖 — viewport 하단에 고정 */}
-      <StickyBannerAd visible={Boolean(result)} />
     </div>
   );
 }

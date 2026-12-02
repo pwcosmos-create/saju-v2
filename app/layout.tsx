@@ -14,8 +14,9 @@ import TossAdPreload from './toss-ad-preload';
 import Script from 'next/script';
 
 const SITE_URL = 'https://saju.coupax.co.kr';
-const THIS_YEAR = new Date().getFullYear();
-const TITLE = `✦ AI사주 — ${THIS_YEAR}년 사주팔자 무료 분석 · AI 심층 풀이`;
+const _now = new Date();
+const THIS_YEAR = _now.getMonth() >= 10 ? _now.getFullYear() + 1 : _now.getFullYear();
+const TITLE = `✦ AI사주 — ${THIS_YEAR}년 정미년 신년운세 · AI 심층 풀이`;
 const DESC = `${THIS_YEAR}년 AI사주. 생년월일 입력으로 오행·용신·신살·대운·AI 심층 풀이까지 무료 제공. 풀이 후 텍스트·음성 AI 상담도 이용 가능합니다.`;
 
 export const metadata: Metadata = {
@@ -34,7 +35,7 @@ export const metadata: Metadata = {
     '오행', '오행분석', '용신', '신강신약',
     '신살', '천을귀인', '화개살', '대운', '세운',
     '사주AI', 'AI사주', '사주인공지능', 'AI운세',
-    '운세', '오늘의운세', '2026운세', '연간운세', '월별운세',
+    '운세', '오늘의운세', '2027정미년', '연간운세', '월별운세',
     '사주보는법', '사주공부', '명리학',
   ],
   authors: [{ name: 'saju.coupax.co.kr' }],

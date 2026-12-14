@@ -3,6 +3,7 @@ import { fetchLlmCompletionText } from '../../../core/config/llm';
 import { makeRateLimiter } from '../../../core/http-client/rate-limit';
 import { tossBridgeHtml } from '../../../core/http-client/toss-bridge-html';
 import { isLlmUserOverloadText } from '../../../core/user-messages';
+import { buildGemma24KnowledgeResult } from '../../../core/gemma24/saju-knowledge';
 
 const SYSTEM = `당신은 대한민국 최고의 명리학 및 사주팔자 심층 해설 전문가(AI 상담가)입니다.
 사용자가 제공한 사주팔자 명식(연주·월주·일주·시주, 오행 분포, 십신, 신살, 대운 흐름)을 바탕으로,
@@ -54,7 +55,11 @@ export async function POST(req: NextRequest) {
   if (!prompt) return tossBridgeHtml({ ok: false, error: 'prompt 없음' }, 400);
 
   try {
-    // Google Gemini 2.5 Flash AI 우선 시도, 한도 소진 시 4개 고속 Groq 키로 자동 페일오버
+    const gemma24 = buildGemma24KnowledgeResult(prompt, { certifiedOnly: false });
+    const enrichedSystem = gemma24.systemAppend
+      ? `${SYSTEM}\n\n[젬마24 사주 지식 저장소 공인 지식 베이스]\n${gemma24.systemAppend}`
+      : SYSTEM;
+    // EXAONE 우선, 실패·미설정 시 Gemini/Groq로 폴백한다.
     const text = await fetchLlmCompletionText(
       {
         max_tokens: 6000,
@@ -62,7 +67,7 @@ export async function POST(req: NextRequest) {
         geminiFirst: true,
         geminiOnly: false,
         messages: [
-          { role: 'system', content: SYSTEM },
+          { role: 'system', content: enrichedSystem },
           { role: 'user', content: prompt },
         ],
       },

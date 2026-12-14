@@ -1,9 +1,8 @@
 /**
  * AI Saju Stream Fetcher - v3.0.0 (Gemma24 Realtime Knowledge Engine)
  * 
- * - 젬마24 사주 지식 기반 0.05초 초고속 실시간 타이핑 스트리밍
- * - 외부 서버 의존성/크레딧 소진 0%, 100% 무중단 안정성 및 0원 보장
- * - 60갑자 만세력 및 10대 핵심 명리학 지식 실시간 스트리밍
+ * - 서버 AI 응답을 수신하고, 응답 시작 전 연결 실패 시 로컬 기본 풀이 제공
+ * - 일부 수신된 답변에 다른 풀이를 중복해서 붙이지 않음
  */
 import { streamOnDeviceSajuFortune } from '../ai-templates/ondevice-saju-streamer';
 import { getApiBase } from '../../lib/api-base';
@@ -41,25 +40,24 @@ export async function fetchStream(prompt: string, callbacks: StreamCallbacks): P
     const base = getApiBase();
     let streamedAny = false;
 
-    // 1. 서버 Gemini 2.5 Flash / Groq 스트리밍 시도 (4초 첫 응답 타임아웃)
+    // 1. 서버 EXAONE/Gemini/Groq 스트리밍 시도.
+    // 서버는 모델의 완성 응답을 SSE로 감싸므로 EXAONE 32B가 첫 청크를 만들 시간을 보장한다.
     try {
       const endpoint = base ? `${base}/api/fortune-stream` : '/api/fortune-stream';
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      const timeoutId = setTimeout(() => controller.abort(), 90_000);
 
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt }),
         signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
+      }).finally(() => clearTimeout(timeoutId));
 
       if (res && res.ok && res.body) {
         onMeta?.({
-          councilBadge: 'certified',
-          knowledgeCount: 0,
+          councilBadge: (res.headers.get('X-Saju-Council-Badge') as SajuCouncilBadgeLevel) || 'none',
+          knowledgeCount: Number(res.headers.get('X-Gemma24-Knowledge-Count') || 0),
           fortuneMode: 'gemini-ai',
           cardRequestQueued: false,
         });
@@ -69,14 +67,17 @@ export async function fetchStream(prompt: string, callbacks: StreamCallbacks): P
         let buffer = '';
         let finished = false;
 
+        try {
         // 청크 수신 루프 (개별 청크 5초 타임아웃 가드)
         while (!finished) {
+          let chunkTimer: ReturnType<typeof setTimeout> | undefined;
           const readPromise = reader.read();
           const timeoutPromise = new Promise<{ value?: Uint8Array; done: boolean }>((_, reject) =>
-            setTimeout(() => reject(new Error('chunk timeout')), 5000)
+            { chunkTimer = setTimeout(() => reject(new Error('chunk timeout')), 5000); }
           );
 
-          const { value, done } = await Promise.race([readPromise, timeoutPromise]);
+          const { value, done } = await Promise.race([readPromise, timeoutPromise])
+            .finally(() => clearTimeout(chunkTimer));
           if (done) break;
           if (!value) continue;
 
@@ -102,20 +103,29 @@ export async function fetchStream(prompt: string, callbacks: StreamCallbacks): P
             }
           }
         }
+        if (!finished) throw new Error('응답이 완료되기 전에 연결이 종료되었습니다.');
+        } finally {
+          await reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
 
         if (streamedAny) {
           onDone();
           return;
         }
       }
-    } catch {
+    } catch (error) {
+      if (streamedAny) {
+        onError(error instanceof Error ? error : new Error('응답 연결이 끊겼습니다. 다시 시도해 주세요.'));
+        return;
+      }
       // 서버 연결 실패/타임아웃 시 온디바이스 폴백으로 즉시 이동
     }
 
-    // 2. 서버 연결 실패/오프라인 시 -> 0.05초 만에 온디바이스 실시간 지식 엔진 가동 (100% 무중단)
+    // 2. 서버 연결 실패/오프라인 시 로컬 기본 풀이를 한 번 시도한다.
     onMeta?.({
-      councilBadge: 'certified',
-      knowledgeCount: 1,
+      councilBadge: 'none',
+      knowledgeCount: 0,
       fortuneMode: 'gemma24-realtime',
       cardRequestQueued: false,
     });
@@ -123,14 +133,6 @@ export async function fetchStream(prompt: string, callbacks: StreamCallbacks): P
     await streamOnDeviceSajuFortune(prompt, onChunk, onDone);
 
   } catch (err) {
-    // 3. 최종 방어
-    try {
-      await streamOnDeviceSajuFortune(prompt, onChunk, onDone);
-    } catch {
-      onError(err instanceof Error ? err : new Error('사주 풀이 스트리밍 중 오류가 발생했습니다.'));
-    }
+    onError(err instanceof Error ? err : new Error('사주 풀이 스트리밍 중 오류가 발생했습니다.'));
   }
 }
-
-
-

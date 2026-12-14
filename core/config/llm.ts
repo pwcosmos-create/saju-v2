@@ -24,6 +24,38 @@ const GROQ_KEYS = [
   process.env.GROQ_API_KEY_4,
 ].filter(Boolean) as string[];
 
+/** EXAONE OpenAI 호환 추론 서버. base URL은 `/v1`까지 포함한다. */
+const EXAONE_API_BASE_URL = process.env.EXAONE_API_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
+const EXAONE_API_KEY = process.env.EXAONE_API_KEY?.trim() ?? '';
+const EXAONE_MODEL = process.env.EXAONE_MODEL?.trim() || 'LGAI-EXAONE/EXAONE-4.0-32B';
+
+export function hasExaoneProvider(): boolean {
+  return Boolean(EXAONE_API_BASE_URL);
+}
+
+async function callExaoneCompletion(
+  upstreamBody: Record<string, unknown>,
+  timeoutMs = 90_000,
+): Promise<{ ok: boolean; status: number; text: string }> {
+  if (!hasExaoneProvider()) return { ok: false, status: 0, text: '' };
+  const response = await fetch(`${EXAONE_API_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(EXAONE_API_KEY ? { Authorization: `Bearer ${EXAONE_API_KEY}` } : {}),
+    },
+    body: JSON.stringify({ ...upstreamBody, model: EXAONE_MODEL }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) {
+    console.error(`EXAONE API status: ${response.status}`);
+    return { ok: false, status: response.status, text: '' };
+  }
+  const data = await response.json();
+  const text = data.choices?.[0]?.message?.content ?? '';
+  return { ok: typeof text === 'string' && Boolean(text.trim()), status: response.status, text: typeof text === 'string' ? text.trim() : '' };
+}
+
 /** true 이면 Groq 초안 뒤 Gemini 검수 2차 호출 (TPM 2배). 기본 off — 한도 절약 */
 function isLlmAuditEnabled(): boolean {
   return process.env.LLM_ENABLE_AUDIT === '1';
@@ -40,7 +72,7 @@ async function callGroqCompletion(
   const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
-    body: JSON.stringify({ model: 'llama-3.3-70b-versatile', ...upstreamBody }),
+    body: JSON.stringify({ ...upstreamBody, model: 'llama-3.3-70b-versatile' }),
     signal: AbortSignal.timeout(25000),
   });
   if (!response.ok) {
@@ -59,12 +91,11 @@ async function callGeminiCompletion(
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${geminiKey}` },
-    body: JSON.stringify({ model: 'gemini-2.5-flash', ...upstreamBody }),
+    body: JSON.stringify({ ...upstreamBody, model: 'gemini-2.5-flash' }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) {
-    const errBody = await response.text().catch(() => '');
-    if (errBody) console.error(`Gemini API ${response.status}:`, errBody.slice(0, 400));
+    console.error(`Gemini API status: ${response.status}`);
     return { ok: false, status: response.status, text: '' };
   }
   const data = await response.json();
@@ -380,19 +411,32 @@ async function completeWithGemini(
   return '';
 }
 
+async function completeWithExaone(upstreamBody: Record<string, unknown>): Promise<string> {
+  try {
+    const result = await callExaoneCompletion(upstreamBody);
+    if (result.ok && result.text) return result.text;
+    if (result.status) console.warn(`EXAONE fallback failed: ${result.status}`);
+  } catch (e) {
+    console.error('EXAONE fallback error:', e);
+  }
+  return '';
+}
+
 /** Groq → Gemini (또는 geminiFirst) 단일 완성. 실패 시 null */
 export async function fetchLlmCompletionText(
   body: Record<string, unknown>,
   options?: { geminiFirst?: boolean; geminiOnly?: boolean },
 ): Promise<string | null> {
   const upstreamBody = prepareUpstreamBody(body);
+  const exaone = () => completeWithExaone(upstreamBody);
   const groq = () => completeWithGroq(upstreamBody);
   const gemini = () => completeWithGemini(upstreamBody);
-  const text = options?.geminiOnly
-    ? await gemini()
+  const fallback = async () => options?.geminiOnly
+    ? gemini()
     : options?.geminiFirst
       ? ((await gemini()) || (await groq()))
       : ((await groq()) || (await gemini()));
+  const text = hasExaoneProvider() ? ((await exaone()) || (await fallback())) : await fallback();
   return text.trim() ? cleanLlamaLeakages(text) : null;
 }
 
@@ -409,30 +453,28 @@ export async function fetchLlmStream(body: any): Promise<Response> {
     ? { apiKey: getCounselGeminiApiKey(), timeoutMs: 60_000, allowContinuation: true }
     : undefined;
   const gemini = () => completeWithGemini(upstreamBody, counselGeminiOpts);
-  draftText = geminiOnly
-    ? await gemini()
+  const exaone = () => completeWithExaone(upstreamBody);
+  const fallback = async () => geminiOnly
+    ? gemini()
     : geminiFirst
       ? ((await gemini()) || (await completeWithGroq(upstreamBody)))
       : ((await completeWithGroq(upstreamBody)) || (await gemini()));
-  if (!draftText && GROQ_KEYS.length === 0 && !process.env.GOOGLE_AI_API_KEY) {
-    console.error('GOOGLE_AI_API_KEY missing; cannot fall back from Groq.');
+  draftText = hasExaoneProvider() ? ((await exaone()) || (await fallback())) : await fallback();
+  if (!draftText && !hasExaoneProvider() && GROQ_KEYS.length === 0 && !process.env.GOOGLE_AI_API_KEY) {
+    console.error('EXAONE/Gemini/Groq provider is not configured.');
   }
 
   // ── 둘 다 실패 시: 사용자에게 안내 메시지 반환
   if (!draftText) {
     const errMsg = LLM_USER_OVERLOAD_MESSAGE;
-    if (body.stream) {
-      return new Response(streamTextToOpenAiSse(errMsg), {
-        headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' },
-      });
-    }
-    return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: errMsg } }] }), {
-      headers: { 'Content-Type': 'application/json' },
+    return new Response(JSON.stringify({ error: errMsg }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     });
   }
 
-  // ── Phase 2: Gemini 검수 (LLM_ENABLE_AUDIT=1 일 때만 — 기본 off, TPM 절약)
-  const finalText = isLlmAuditEnabled()
+  // EXAONE 사용 중에는 Gemini 검수 호출을 생략하여 다른 사업자에게 문맥을 추가 전송하지 않는다.
+  const finalText = isLlmAuditEnabled() && !hasExaoneProvider()
     ? await auditAndRefineWithGemini(draftText)
     : cleanLlamaLeakages(draftText);
 

@@ -1,6 +1,6 @@
 {
   "name": "saju-v2",
-  "version": "2.0.33",
+  "version": "2.0.34",
   "private": true,
   "scripts": {
     "predev": "node scripts/ensure-cards-live.mjs",
@@ -24,7 +24,7 @@
     "sync:cards": "node scripts/sync-cards-from-server.mjs"
   },
   "dependencies": {
-    "@apps-in-toss/web-framework": "^2.4.7",
+    "@apps-in-toss/web-framework": "3.8.0",
     "@orrery/core": "^0.4.2",
     "@vercel/analytics": "^1.2.2",
     "groq-sdk": "^1.1.2",

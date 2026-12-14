@@ -1,0 +1,47 @@
+/* DPSR KPI Widget Styling */
+.dpsr-widget {
+    background: var(--clr-bg); /* Midnight Blue 배경 유지 */
+    border-left: 4px solid var(--color-primary-accent, #ADD8E6); /* Accent Color로 연결성 강조 */
+    padding: 1rem;
+    transition: all 0.3s ease-out; /* 모든 상태 변화에 부드러운 트랜지션 적용 */
+}
+
+/* KPI Value (실시간 수치) */
+.dpsr-value {
+    font-size: 2.5rem;
+    font-weight: 700;
+    transition: color 0.3s ease-out, transform 0.1s linear; /* 수치 변화에 애니메이션 적용 */
+}
+
+/* 시스템 상태 표시기 (Status Dot) */
+.dpsr-status-dot {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 8px;
+    transition: background-color 0.4s cubic-bezier(0, 0, 0.2, 1); /* 부드러운 상태 변화 */
+}
+
+/* --- State Specific Styles (CSS Logic) --- */
+/* 1. 정상 상태 (Status OK / DPSR > Threshold) */
+.dpsr-widget[data-status="ok"] .dpsr-status-dot { background-color: var(--clr-accent); }
+.dpsr-widget[data-status="ok"] .dpsr-value { color: var(--clr-deep-copper); }
+
+/* 2. 경고 상태 (Status WARNING / DPSR near Threshold) */
+.dpsr-widget[data-status="warning"] .dpsr-status-dot { background-color: var(--color-dpsr-status-warning); }
+.dpsr-widget[data-status="warning"] .dpsr-value { color: #FFA000; /* 더 강한 경고색 */ }
+
+/* 3. 심각 상태 (Status CRITICAL / Self-Healing Required) */
+.dpsr-widget[data-status="critical"] .dpsr-status-dot { background-color: var(--color-dpsr-status-critical); }
+.dpsr-widget[data-status="critical"] .dpsr-value { color: #C0392B; /* 가장 깊은 경고색 */ }
+
+/* 4. 복구 완료 상태 (Self-Healed/Recovery) - Transient State */
+.dpsr-widget[data-status="recovered"] {
+    animation: pulse_green 1s ease-out forwards; /* 복구 시 애니메이션 적용 */
+}
+@keyframes pulse_green {
+    0% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.4); }
+    70% { box-shadow: 0 0 0 10px rgba(76, 175, 80, 0); }
+    100% { box-shadow: none; }
+}

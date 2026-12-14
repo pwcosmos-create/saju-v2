@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
   ...(isTossBuild ? {
     /** next dev 의 .next/dev 와 충돌 방지 (Windows EPERM·타입체크 깨짐) */
     distDir: '.next-toss',
+    typescript: { tsconfigPath: 'tsconfig.toss.json' },
     output: 'export',
     /** 토스 .ait 번들 루트 = out/web — /web 접두사 없이 상대 경로로 로드 */
     assetPrefix: './',
@@ -30,7 +31,7 @@ const nextConfig: NextConfig = {
       return [
         /** 토스 WebView hidden iframe — cross-origin framing 허용 */
         {
-          source: '/api/:path(chat-bridge|fortune-bridge|tts-bridge)',
+          source: '/api/:path(chat-bridge|saju-chat-bridge|fortune-bridge|tts-bridge)',
           headers: [
             ...securityHeaders,
             { key: 'Content-Security-Policy', value: 'frame-ancestors *' },
@@ -41,7 +42,7 @@ const nextConfig: NextConfig = {
           headers: [...securityHeaders],
         },
         {
-          source: '/((?!api/chat-bridge|api/fortune-bridge|api/tts-bridge).*)',
+          source: '/((?!api/chat-bridge|api/saju-chat-bridge|api/fortune-bridge|api/tts-bridge).*)',
           headers: [
             ...securityHeaders,
             { key: 'X-Frame-Options', value: 'SAMEORIGIN' },

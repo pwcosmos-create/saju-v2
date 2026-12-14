@@ -1,7 +1,7 @@
-/** 인증 카드·일운 카드 조합 없이 Gemini 2.5 Flash AI만 사용 */
+/** 명시적으로 요청한 경우에만 카드 조회를 건너뛰고 Gemini를 사용한다. */
 export function isCounselGeminiOnlyMode(): boolean {
   if (process.env.GEMMA24_COUNSEL_CARD_ONLY === '1') return false;
-  return true;
+  return process.env.GEMMA24_COUNSEL_GEMINI_ONLY === '1';
 }
 
 export type CounselLlmFallbackMode = '0' | '1' | 'auto';
@@ -16,9 +16,11 @@ export function counselLlmFallbackMode(): CounselLlmFallbackMode {
 
 function hasLlmApiKeys(): boolean {
   return Boolean(
+    process.env.EXAONE_API_BASE_URL?.trim()
+    ||
     process.env.GROQ_API_KEY
     || process.env.GROQ_API_KEY_1
-    || process.env.GOOGLE_AI_API_KEY,
+    || getCounselGeminiApiKey(),
   );
 }
 
@@ -27,16 +29,15 @@ export function isPaidCounselSession(sessionStartedAt: number | null): boolean {
   return sessionStartedAt != null && Number.isFinite(sessionStartedAt) && sessionStartedAt > 0;
 }
 
-/** 유료 상담 세션·GEMINI_ONLY — 카드 조합 대신 Gemini 2.5 Flash로 답변 */
-export function useCounselGeminiLlm(sessionStartedAt: number | null): boolean {
-  if (isCounselGeminiOnlyMode()) return true;
-  return isPaidCounselSession(sessionStartedAt);
+/** Gemini 전용 설정을 켠 경우에만 상담 카드 조합을 생략한다. */
+export function useCounselGeminiLlm(_sessionStartedAt: number | null): boolean {
+  return isCounselGeminiOnlyMode();
 }
 
 /** 카드·엔진으로 답 못 줄 때 Groq/Gemini 사용 여부 */
 export function shouldUseCounselLlmFallback(sessionStartedAt: number | null = null): boolean {
   if (useCounselGeminiLlm(sessionStartedAt)) {
-    return Boolean(getCounselGeminiApiKey());
+    return Boolean(getCounselGeminiApiKey() || process.env.EXAONE_API_BASE_URL?.trim());
   }
   if (process.env.GEMMA24_COUNSEL_CARD_ONLY === '1') return false;
   const mode = counselLlmFallbackMode();

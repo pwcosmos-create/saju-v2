@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { makeRateLimiter } from '../../../core/http-client/rate-limit';
 import { fetchLlmStream } from '../../../core/config/llm';
+import { buildGemma24KnowledgeResult } from '../../../core/gemma24/saju-knowledge';
 
 const SYSTEM = `당신은 30년 경력의 명리학(命理學) 전문가입니다.
 사주팔자를 분석할 때 전통 명리학 이론을 정확하게 적용하고, 전문 용어는 한자와 설명을 함께 제공합니다.
@@ -32,6 +33,10 @@ export async function POST(req: NextRequest) {
 5. 재물운과 연애·결혼운
 6. 2026년 병오년(丙午年) 운세와 월별 흐름
 7. 종합 조언과 구체적인 개운법`;
+  const gemma24 = buildGemma24KnowledgeResult(prompt, { certifiedOnly: false });
+  const enrichedSystem = gemma24.systemAppend
+    ? `${SYSTEM}\n\n[젬마24 사주 지식 저장소 공인 지식 베이스]\n${gemma24.systemAppend}`
+    : SYSTEM;
 
   try {
     const res = await fetchLlmStream({
@@ -39,7 +44,7 @@ export async function POST(req: NextRequest) {
       max_tokens: 8192,
       temperature: 0.7,
       messages: [
-        { role: 'system', content: SYSTEM },
+        { role: 'system', content: enrichedSystem },
         { role: 'user',   content: prompt },
       ],
     });

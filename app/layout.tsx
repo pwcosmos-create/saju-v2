@@ -16,8 +16,8 @@ import Script from 'next/script';
 
 const SITE_URL = 'https://saju.coupax.co.kr';
 const THIS_YEAR = new Date().getFullYear();
-const TITLE = `✦ AI사주 — ${THIS_YEAR}년 사주팔자 무료 분석 · AI 심층 풀이`;
-const DESC = `${THIS_YEAR}년 AI사주. 생년월일 입력으로 오행·용신·신살·대운·AI 심층 풀이까지 무료 제공. 풀이 후 텍스트·음성 AI 상담도 이용 가능합니다.`;
+const TITLE = `✦ AI사주 — ${THIS_YEAR}년 사주팔자 무료 분석`;
+const DESC = `${THIS_YEAR}년 AI사주. 생년월일 입력으로 오행·용신·신살·대운·월별 운세를 무료로 확인하세요.`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

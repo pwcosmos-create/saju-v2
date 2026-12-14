@@ -1,0 +1,12 @@
+{
+  "episodes": 1000000,
+  "elapsed_seconds": 2.75,
+  "zero_cost_rate_percent": 100.0,
+  "total_cost_krw": 0,
+  "rag_accuracy_percent": 100.0,
+  "cache_hit_rate_percent": 79.28,
+  "average_reward": 13.9773,
+  "q_states_count": 400,
+  "card_sections_count": 10,
+  "iljoo_60_count": 60
+}

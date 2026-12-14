@@ -26,6 +26,7 @@ import { buildConsultCouncilKnowledgeResult } from '../gemma24/saju-knowledge';
 import { SAJU_WAITING_LABEL } from '../user-messages';
 import { makeRateLimiter } from '../http-client/rate-limit';
 import { COUNSELOR_ALLOWLIST } from '../counselor-config';
+import type { QuickCounselTopic } from '../daily-fortune/topic-counsel-format';
 import {
   COUNSEL_SESSION_EXPIRED_MESSAGE,
   isCounselSessionExpired,
@@ -76,6 +77,7 @@ export type ConsultRequestBody = {
   sajuContext?: string;
   compareSajuContext?: string;
   chatMode?: 'single' | 'compatibility';
+  quickTopic?: QuickCounselTopic;
   counselorName?: string;
   stream?: boolean;
   dailyFortune?: DailyFortuneCounselPayload | null;
@@ -214,11 +216,12 @@ ${compareSajuContext}
       compareSajuContext: compareCtx,
       counselorName,
       chatMode,
+      quickTopic: body.quickTopic,
       dailyFortune,
     });
 
     if (cardReply) {
-      if (isInstantCounselReply(lastUserMessage, cardReply)) {
+      if (body.quickTopic || isInstantCounselReply(lastUserMessage, cardReply)) {
         return Response.json(
           { content: cardReply.content },
           { headers: counselJsonHeaders(cardReply) },
@@ -252,11 +255,12 @@ ${compareSajuContext}
   }
 
   if (!llmCounselFallbackEnabled(sessionStartedAt)) {
-    const missingKey = useCounselGeminiLlm(sessionStartedAt) && !getCounselGeminiApiKey();
+    const hasExaone = Boolean(process.env.EXAONE_API_BASE_URL?.trim());
+    const missingKey = useCounselGeminiLlm(sessionStartedAt) && !getCounselGeminiApiKey() && !hasExaone;
     return Response.json(
       {
         content: missingKey
-          ? '상담 AI(Gemini) 키가 설정되지 않았습니다. 잠시 후 다시 시도해 주세요.'
+          ? '상담 AI(EXAONE 또는 Gemini) 연결 정보가 설정되지 않았습니다. 잠시 후 다시 시도해 주세요.'
           : SAJU_WAITING_LABEL,
       },
       {
@@ -269,13 +273,11 @@ ${compareSajuContext}
     );
   }
 
-  const cardKnowledge = paidCounsel
-    ? { systemAppend: '', badge: 'none' as const, cardCount: 0 }
-    : buildConsultCouncilKnowledgeResult(
-      sajuContext,
-      lastUserMessage,
-      chatMode === 'compatibility' ? compareSajuContext : '',
-    );
+  const cardKnowledge = buildConsultCouncilKnowledgeResult(
+    sajuContext,
+    lastUserMessage,
+    chatMode === 'compatibility' ? compareSajuContext : '',
+  );
 
   let dailyFortuneBlock = '';
   if (geminiOnlyCounsel) {
@@ -294,14 +296,16 @@ ${compareSajuContext}
 
   const dayFortuneGuide = paidCounsel && dayTarget
     ? `【유료 실시간 일운 상담 — 필수】
-- 사주 카드·정해진 템플릿·저장된 해석 문구를 쓰지 마세요. 아래 실시간 일운 계산과 명식만으로 **지금 대화하듯** 답하세요.
+- 아래 실시간 일운 계산과 명식을 우선하고 젬마24 지식 카드를 해석 근거로 참고하세요. 카드 문구를 복사하지 말고 **지금 대화하듯** 답하세요.
 - 사용자 질문 주제: 「${dayTarget.label}」 — **이 날짜의 일운**만 다루세요. 월운·세운·올해 전체 설명은 1문장 이내로만 언급하고 오늘 일진 중심으로 쓰세요.
 - **5~7문장**, 상담사 말투. 반드시 **완결된 마지막 문장**으로 끝내세요. 문장 중간에서 끊지 마세요.
 
 `
     : '';
 
-  const counselModeHeader = paidCounsel ? 'counsel-gemini' : 'gemini';
+  const counselModeHeader = process.env.EXAONE_API_BASE_URL?.trim()
+    ? 'exaone-gemma24'
+    : paidCounsel ? 'counsel-gemini' : 'gemini';
 
   const system = `【오늘 날짜 및 시간】
 - 현재 날짜·시각(KST): ${todayStr}
@@ -356,7 +360,7 @@ ${sajuContext}`;
     /** 심층 상담 — Gemini 2.5 Flash 전용 (Groq/Llama 폴백 없음) */
     geminiFirst: true,
     geminiOnly: true,
-    counselSession: Boolean(sessionStartedAt),
+    counselSession: true,
   });
 
   if (!upstream.ok) {

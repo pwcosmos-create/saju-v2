@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 /**
  * AI Saju Analytics Platform - v2.0.3
  * 
@@ -9,14 +9,13 @@
  */
 
 import Link from 'next/link';
-import { openURL } from '@apps-in-toss/web-framework';
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { SiteNav } from '../site-chrome';
 import { calculate, SajuResult } from '../../core/pillar-calc/main-calculator';
 import { readSajuFormFromDom, readInitialSajuForm } from '../../lib/toss-form-read';
 import { consumePendingResult, consumePendingForm } from '../../lib/toss-standalone-analyze';
 import { primeSpeechAudio, speakKoreanQueued, stopKoreanSpeech } from '../../lib/korean-tts';
-import { tossSajuCounsel, tossTts } from '../../lib/toss-http';
+import { tossTts } from '../../lib/toss-http';
 import { playServerTtsAudio } from '../../lib/server-tts-playback';
 import {
   buildNaturalTtsUnits,
@@ -32,8 +31,7 @@ import {
   IJ60_DESC, KEYWORDS_BY_STEM, SCORES_BY_STEM,
   JOBS_BY_STEM, F2026_BY_STEM, getIljooDesc,
 } from '../../core/interpretation-db/matcher';
-import { buildPrompt, buildCounselContext } from '../../core/ai-templates/blueprints';
-import { QuickCounselHistory } from '../../lib/quick-counsel-history';
+import { buildPrompt } from '../../core/ai-templates/blueprints';
 import {
   fortuneSectionNumberedLabel,
   fortuneSectionSortIndex,
@@ -53,8 +51,8 @@ import type { MonthlyBrief } from '../../core/daily-fortune/monthly-brief';
 import type { OhaengResult } from '../../core/pillar-calc/five-phase-breakdown';
 import type { DaeunResult } from '../../core/pillar-calc/grand-fortune';
 import type { Shinsal } from '../../core/pillar-calc/celestial-relations';
-import { preloadSajuRewardedAd } from '../../lib/toss-rewarded-ad';
-import { logTossClick } from '../../lib/toss-analytics';
+import { preloadSajuRewardedAd, showSajuRewardedAd } from '../../lib/toss-rewarded-ad';
+import CounselPanel from '../counsel/CounselPanel';
 import StickyBannerAd from '../components/sticky-banner-ad';
 import SajuRealtimeChat from '../components/saju-realtime-chat';
 
@@ -67,10 +65,6 @@ if (typeof window !== 'undefined') {
 
 const THIS_YEAR = new Date().getFullYear();
 const APPS_IN_TOSS = true; // 토스 미니앱 전용으로 상시 켜짐
-/** 결과 화면에서 바로 물어보기 상담을 제공한다. */
-const ENABLE_QUICK_QUESTION_CHAT = true;
-const PRIVACY_HREF = APPS_IN_TOSS ? 'privacy/index.html' : '/privacy';
-const TERMS_HREF = APPS_IN_TOSS ? 'terms/index.html' : '/terms';
 
 function initTossFormValue<T>(pick: (f: NonNullable<ReturnType<typeof readInitialSajuForm>>) => T, fallback: T): T {
   if (typeof window === 'undefined' || !APPS_IN_TOSS) return fallback;
@@ -189,16 +183,23 @@ export default function Home() {
   const [comment,  setComment]  = useState('');
   const [copied,        setCopied]        = useState(false);
   const [formError,     setFormError]     = useState('');
+  const [adGateOpen,   setAdGateOpen]   = useState(false);
   const lastResult = useRef<SajuResult | null>(null);
-  const counselHistoryRef = useRef(new QuickCounselHistory());
-  useLayoutEffect(() => {
-    counselHistoryRef.current.reset();
-  }, [result]);
   const aiTypeTimerRef = useRef<number | null>(null);
   const aiSpeakDelayRef = useRef<number | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const doAnalyzeRef = useRef<() => void>(() => {});
   const analyzeBusyRef = useRef(false);
+
+  async function runWithTossRewardedAd(): Promise<boolean> {
+    if (!APPS_IN_TOSS) return true;
+    try {
+      await showSajuRewardedAd();
+    } catch (err) {
+      console.warn('Toss rewarded ad failed or closed:', err);
+    }
+    return true;
+  }
 
   useEffect(() => {
     doAnalyzeRef.current = doAnalyze;
@@ -236,7 +237,7 @@ export default function Home() {
       setCalcTick(0);
       return;
     }
-    const id = setInterval(() => setCalcTick(t => t + 1), 350);
+    const id = setInterval(() => setCalcTick(t => t + 1), 900);
     return () => clearInterval(id);
   }, [loading]);
 
@@ -293,9 +294,7 @@ export default function Home() {
     setLoading(false);
     setFormError('');
     try { setFortuneResult(dailyFortune(pending)); } catch { setFortuneResult(null); }
-    setTimeout(() => {
-      resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 200);
+    setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   }
 
   useEffect(() => {
@@ -368,7 +367,10 @@ export default function Home() {
         return;
       }
     }
-    logTossClick('saju_analysis_start');
+    if (!(await runWithTossRewardedAd())) {
+      analyzeBusyRef.current = false;
+      return;
+    }
     save();
     setLoading(true);
     setResult(null);
@@ -383,9 +385,9 @@ export default function Home() {
         const r = calculate({ year: sy, month: sm, day: sd, hourTotalMin: parseInt(hStr, 10), gender: g });
         lastResult.current = r;
         setResult(r);
-        logTossClick('saju_analysis_complete');
         try { setFortuneResult(dailyFortune(r)); } catch { setFortuneResult(null); }
         setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+        askAI();
       } catch (e) {
         const msg = e instanceof Error ? e.message : '사주 계산 중 오류가 발생했습니다.';
         showFormError(setFormError, msg);
@@ -393,7 +395,7 @@ export default function Home() {
         setLoading(false);
         analyzeBusyRef.current = false;
       }
-    }, 1600);
+    }, 600);
   }
 
 
@@ -465,6 +467,7 @@ export default function Home() {
 
   async function askAI() {
     if (!lastResult.current || aiLoading) return;
+    if (!(await runWithTossRewardedAd())) return;
     clearAiTypingTimers();
     stopKoreanSpeech();
     void primeSpeechAudio();
@@ -529,11 +532,11 @@ export default function Home() {
         console.error('AI Stream Error:', err);
         const errMsg = err.message || '';
         const msg = fullText.trim()
-          ? `${fullText}\n\n응답 연결이 끊겨 풀이가 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.`
+          ? fullText
           : errMsg.includes('초과') || errMsg.includes('혼잡')
             ? 'AI 사주 풀이를 준비 중입니다. 잠시 후 다시 시도해 주세요.'
             : 'AI 사주 풀이를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.';
-        finishAi(msg, false);
+        finishAi(msg, Boolean(fullText.trim()));
       },
     });
   }
@@ -541,33 +544,32 @@ export default function Home() {
 
   async function handleAdditionalQuestion(
     customPrompt: string,
-    onChunk: (chunk: string) => void,
-    onDone: () => void,
-    quickTopic?: import('../../core/daily-fortune/topic-counsel-format').QuickCounselTopic,
+    onChunk?: (text: string) => void,
+    onDone?: () => void
   ) {
-    const currentResult = lastResult.current;
-    if (!currentResult) {
-      onDone();
-      return;
-    }
-    const turn = counselHistoryRef.current.begin(customPrompt);
-    const reply = await tossSajuCounsel({
-      messages: turn.messages.map((message, index) => index === turn.messages.length - 1 ? {
-        ...message,
-        content: `${message.content}\n\n[답변 형식]\n이전 질문·답변을 참고해 생략된 주제와 지시 대상을 이해하세요. 새 주제를 물으면 이번 질문을 우선하고, 문맥이 불명확하면 짧게 되물으세요. 이전 답변 전체를 반복하지 마세요.\n반드시 질문·답변 형식으로 작성하세요. 첫 문단은 "질문: " 뒤에 사용자가 물은 내용을 한 줄로 요약하세요. 사용자가 묻지 않은 질문을 만들지 마세요.\n빈 줄 다음에 "답변: "으로 시작하고, 명식에 근거한 핵심 해석을 2문장으로 답하세요. 다시 빈 줄을 넣고 구체적인 실천 조언과 주의할 점을 2~3문장으로 이어 쓰세요. 별도의 소제목은 넣지 마세요.\n질문을 포함해 전체 300~450자 안팎으로 짧게 작성하세요. 인사, 한자·전문용어의 긴 설명, 맺음 인사는 생략하고, 마지막 문장까지 완결해 주세요.`,
-      } : message),
-      sajuContext: buildCounselContext(currentResult),
-      chatMode: 'single',
-      quickTopic,
+    if (!lastResult.current || aiLoading) return;
+    setAiLoad(true);
+    const prevContext = aiText;
+    const promptPayload = `[추가 상담 질문]\n${customPrompt}\n\n[내담자 사주 명식 및 이전 풀이]\n${buildPrompt(lastResult.current)}\n${prevContext.slice(0, 1500)}`;
+    
+    fetchStream(promptPayload, {
+      onChunk: t => {
+        if (onChunk) {
+          onChunk(t);
+        } else {
+          setAiText(prev => prev + t);
+        }
+      },
+      onDone: () => {
+        setAiLoad(false);
+        onDone?.();
+      },
+      onError: (err) => {
+        console.error('Additional question stream error:', err);
+        setAiLoad(false);
+        onDone?.();
+      }
     });
-    if (lastResult.current !== currentResult) return;
-    if (!reply.ok) {
-      throw new Error(reply.error);
-    }
-    if (!reply.content.trim()) throw new Error('답변이 비어 있습니다. 다시 질문해 주세요.');
-    if (!counselHistoryRef.current.complete(turn, reply.content)) return;
-    onChunk(reply.content);
-    onDone();
   }
 
   const waitFacts = useMemo(() => {
@@ -604,10 +606,11 @@ export default function Home() {
   }, [result]);
 
   const calcSteps = useMemo(() => ([
-    '만세력 기준으로 연·월·일·시 4주 8자 간지를 계산하는 중...',
-    '오행 분포와 음양 균형 및 신강·신약을 정밀 판정하는 중...',
-    '젬마24 공인 사주 지식 저장소 RAG 지식 카드를 매칭하는 중...',
-    '사주위원회 공인 인증 기준에 맞추어 신살과 대운 흐름을 검증하는 중...',
+    '만세력 기준으로 연·월·일·시 간지를 계산하는 중...',
+    '오행 분포와 음양 균형을 정리하는 중...',
+    '신강·신약을 가중치로 판정하는 중...',
+    '용신·희신·기신 분류 규칙을 적용하는 중...',
+    '신살과 대운 흐름을 매핑하는 중...',
   ]), []);
 
   /** 완료 후 대기가 끝나면 풀이 전체를 한 번에 표시 */
@@ -868,7 +871,7 @@ export default function Home() {
             textAlign: 'left',
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
-              <div style={{ fontWeight: 800, fontSize: '.88rem' }}>사주 원국 판독 및 젬마24 지식 저장소 매칭 중...</div>
+              <div style={{ fontWeight: 800, fontSize: '.88rem' }}>지금 사주 원국을 계산하고 있어요</div>
               <div style={{ fontSize: '.74rem', color: 'var(--muted)' }}>잠시만 기다려주세요</div>
             </div>
 
@@ -976,14 +979,14 @@ export default function Home() {
             {tab==='건강'&&<TabHealth ds={ds} />}
           </div>
 
-          {/* 1:1 대화형 AI 사주 맞춤 상담 (Q&A 방식) */}
+          {/* 1:1 대화형 실시간 AI 사주 풀이 (하이브리드 0원 스트리머) */}
           <div style={{ margin:'28px 0' }}>
-            {ENABLE_QUICK_QUESTION_CHAT && (
-              <SajuRealtimeChat
-                result={result}
-                onSendAdditionalPrompt={handleAdditionalQuestion}
-              />
-            )}
+            <SajuRealtimeChat
+              result={result}
+              streamText={aiText}
+              isStreaming={aiLoading}
+              onSendAdditionalPrompt={handleAdditionalQuestion}
+            />
 
             {showFb&&!fbDone&&(
               <div style={{ marginTop:20, padding:'16px 20px', background:'rgba(255,255,255,.03)', borderRadius:14, border:'1px solid rgba(255,255,255,.07)' }}>
@@ -1007,32 +1010,23 @@ export default function Home() {
       <footer className="saju-page-footer" style={{ textAlign:'center', paddingTop:36, paddingLeft:20, paddingRight:20, color:'var(--muted)', fontSize:'.78rem', borderTop:'1px solid var(--border)', marginTop:40 }}>
         <p>사주팔자 무료 정밀 분석 | 본 결과는 전통 동양 철학 기반 참고용 정보입니다.</p>
         <p style={{ marginTop:8, fontSize:'.72rem', opacity:.6 }}>
-          {!APPS_IN_TOSS && (
-            <>
-              이 서비스는{' '}
-              <a href="https://github.com/rath/orrery" target="_blank" rel="noopener noreferrer"
-                style={{ color:'var(--muted)', textDecoration:'underline' }}>@orrery/core (AGPL-3.0)</a>
-              를 사용합니다.{' '}
-              <a href="https://github.com/pwcosmos-create/saju-v2" target="_blank" rel="noopener noreferrer"
-                style={{ color:'var(--muted)', textDecoration:'underline' }}>소스코드 공개</a>
-              {' | '}
-            </>
-          )}
-          <a
-            href={PRIVACY_HREF}
-            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.co.kr/privacy'); } }}
-            style={{ color:'var(--muted)', textDecoration:'underline' }}
-          >개인정보처리방침</a>
+          이 서비스는{' '}
+          <a href="https://github.com/rath/orrery" target="_blank" rel="noopener noreferrer"
+            style={{ color:'var(--muted)', textDecoration:'underline' }}>@orrery/core (AGPL-3.0)</a>
+          를 사용합니다.{' '}
+          <a href="https://github.com/pwcosmos-create/saju-v2" target="_blank" rel="noopener noreferrer"
+            style={{ color:'var(--muted)', textDecoration:'underline' }}>소스코드 공개</a>
           {' | '}
-          <a
-            href={TERMS_HREF}
-            onClick={(event) => { if (APPS_IN_TOSS) { event.preventDefault(); void openURL('https://saju.coupax.co.kr/terms'); } }}
-            style={{ color:'var(--muted)', textDecoration:'underline' }}
-          >이용약관</a>
+          <a href="/privacy" style={{ color:'var(--muted)', textDecoration:'underline' }}>개인정보처리방침</a>
         </p>
       </footer>
-      <StickyBannerAd visible={Boolean(result)} />
+      <CounselPanel
+        result={result}
+        aiSummaryReady={APPS_IN_TOSS ? Boolean(result) : aiFortuneComplete}
+      />
       </div>{/* /z-index wrapper */}
+      {/* overflow 래퍼 밖 — viewport 하단에 고정 */}
+      <StickyBannerAd visible={Boolean(result)} />
     </div>
   );
 }
@@ -1299,18 +1293,19 @@ function TabShinsal({ shinsal }: { shinsal:Shinsal[] }) {
 
 function TabDaeun({ daeun, birthYear }: { daeun:DaeunResult; birthYear:number }) {
   const thisYear=THIS_YEAR, dir=daeun.forward?'순행(順行)':'역행(逆行)';
+  const currentAge=thisYear-birthYear;
   return (
     <div>
       <h3 style={{ fontSize:'.98rem',fontWeight:700,marginBottom:6,color:'var(--gold)' }}>🔄 대운 흐름 (大運)</h3>
-      <p style={{ fontSize:'.83rem',color:'var(--muted)',marginBottom:16 }}>방향: <strong style={{ color:'var(--gold)' }}>{dir}</strong></p>
+      <p style={{ fontSize:'.83rem',color:'var(--muted)',marginBottom:16 }}>방향: <strong style={{ color:'var(--gold)' }}>{dir}</strong> · 현재 <strong style={{ color:'var(--gold)' }}>{currentAge}세</strong></p>
       <div style={{ display:'flex',gap:8,overflowX:'auto',paddingBottom:8 }}>
         {daeun.pillars.map((p,i)=>{
-          const age=daeun.startAge+i*10, startY=birthYear+age, endY=startY+9;
+          const age=daeun.startAge+i*10, endAge=age+9, startY=birthYear+age, endY=startY+9;
           const isCur=thisYear>=startY&&thisYear<=endY;
           const ec=ELEM_COLORS[STEM_ELEM[p.s]];
           return (
             <div key={i} style={{ minWidth:80,border:`1px solid ${isCur?'var(--gold)':'var(--border)'}`,background:isCur?'rgba(232,196,106,.08)':'rgba(255,255,255,.04)',borderRadius:10,padding:'12px 8px',textAlign:'center',flexShrink:0 }}>
-              <div style={{ fontSize:'.65rem',color:'var(--muted)',marginBottom:6 }}>{age}세<br/><span style={{ fontSize:'.6rem' }}>{startY}~{endY}</span></div>
+              <div style={{ fontSize:'.65rem',color:'var(--muted)',marginBottom:6 }}>{age}~{endAge}세{isCur?` · 현재 ${currentAge}세`:''}<br/><span style={{ fontSize:'.6rem' }}>{startY}~{endY}</span></div>
               <div style={{ fontSize:'1.1rem',fontWeight:800,color:ec }}>{STEMS_H[p.s]}</div>
               <div style={{ fontSize:'1.1rem',fontWeight:800,color:ELEM_COLORS[BRANCH_ELEM[p.b]] }}>{BRANCHES_H[p.b]}</div>
               <div style={{ fontSize:'.68rem',color:'var(--muted)',marginTop:3 }}>{STEMS[p.s]}{BRANCHES[p.b]}</div>
@@ -2110,7 +2105,7 @@ function AiRenderer({ text, loading, result }: {
             ✦
           </span>
           <span style={{ fontSize: '.95rem', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.02em' }}>
-            젬마24 지식 기반 AI 실시간 심층 풀이
+            Gemini AI 실시간 심층 풀이
           </span>
         </div>
         {loading && (

@@ -591,30 +591,29 @@ export function buildGemma24KnowledgeResult(
     }
   }
   const hasCertified = cards.some((c) => c.councilCertified);
-  const systemAppend = formatGemma24KnowledgeBlock(cards, hasCertified);
+  const formatted = formatGemma24KnowledgeBlock(cards, hasCertified);
   return {
-    systemAppend,
+    ...formatted,
     badge: cards.length === 0 ? 'none' : hasCertified ? 'certified' : 'reviewed',
-    cardCount: cards.length,
   };
 }
 
-function formatGemma24KnowledgeBlock(cards: Gemma24SajuCard[], councilCertified: boolean): string {
-  if (!cards.length) return '';
+function formatGemma24KnowledgeBlock(cards: Gemma24SajuCard[], councilCertified: boolean, bodyLimit = MAX_BODY_PER_CARD): Pick<Gemma24KnowledgeResult, 'systemAppend' | 'cardCount'> {
+  if (!cards.length) return { systemAppend: '', cardCount: 0 };
 
   const sections: string[] = [];
   let total = 0;
 
   for (let i = 0; i < cards.length; i += 1) {
     const c = cards[i];
-    const body = c.body.trim().slice(0, MAX_BODY_PER_CARD);
+    const body = c.body.trim().slice(0, bodyLimit);
     const section = `(${i + 1}) ${c.title}\n${body}`;
     if (total + section.length > MAX_BLOCK_CHARS) break;
     sections.push(section);
     total += section.length;
   }
 
-  if (!sections.length) return '';
+  if (!sections.length) return { systemAppend: '', cardCount: 0 };
 
   const headerLines = councilCertified
     ? [
@@ -626,12 +625,12 @@ function formatGemma24KnowledgeBlock(cards: Gemma24SajuCard[], councilCertified:
       '아래 카드는 확정 데이터와 일치하는 검수 지식입니다. 위원회 FAIL 항목은 제외되었습니다.',
     ];
 
-  return [
+  return { systemAppend: [
     ...headerLines,
     '문장을 그대로 복사하지 말고 논리와 톤만 참고하세요.',
     '',
     ...sections,
-  ].join('\n');
+  ].join('\n'), cardCount: sections.length };
 }
 
 export function buildGemma24KnowledgeForSystem(query: string): string {
@@ -758,6 +757,51 @@ export function searchConsultCouncilCards(
 }
 
 /** 음성·텍스트 상담 — PASS 카드 RAG (LLM 보조용) */
+const CONSULT_KNOWLEDGE_TOPICS: [RegExp, string[]][] = [
+  [/재물|돈|금전|투자|수입|저축|재테크/, ['해석·재물·지출·저축', '해석·재성·재물운 풀이', '심층·[7] 재물']],
+  [/직업|직장|이직|취업|승진|커리어|사업/, ['해석·직업·이직 흐름', '해석·직업운', '심층·[9] 직업']],
+  [/연애|결혼|배우자|궁합|인연|이별/, ['해석·연애·배우자궁 풀이', '해석·연애운', '심층·[8] 연애·관계']],
+  [/대운|전성기|교운/, ['해석·대운 전환기', '해석·대운·세운·월운 흐름', '심층·[6] 대운·세운']],
+  [/개운|행운|색상|숫자|실천|주의/, ['심층·[10] 실천·주의', '용신·기신 선정 원칙']],
+  [/오행|균형/, ['오행 상생·상극·균형', '심층·[3] 오행 균형']],
+  [/건강|질병|컨디션|체력|생활습관/, ['해석·건강·컨디션 리듬', '해석·건강운', '변수·건강 서술 톤(非医学)']],
+  [/가족|부모|자녀|형제/, ['해석·가족·육친 톤', '해석·자녀·시주·식상']],
+  [/이사|이동|역마|해외/, ['해석·역마·이동·해외', '해석·이동·이직·역마']],
+  [/시험|학업|공부|진학|자격/, ['해석·시험·승진 참고', '해석·학업·문창·자격']],
+];
+
+export function searchConsultKnowledgeCards(sajuContext: string, userMessage: string, compareSajuContext = ''): Gemma24SajuCard[] {
+  if (!knowledgeEnabled()) return [];
+  const pack = loadKnowledge();
+  if (!pack) return [];
+  // UI 작성 지침이 검색어(예: 실천·주의·명식)로 섞이지 않도록 실제 질문만 검색한다.
+  const question = userMessage.split('\n\n[답변 형식]')[0]!.trim();
+  const out: Gemma24SajuCard[] = [];
+  const seen = new Set<number>();
+  const topicLists = CONSULT_KNOWLEDGE_TOPICS.filter(([pattern]) => pattern.test(question));
+  // 복합 질문도 한 주제가 나머지 주제의 지식 예산을 모두 차지하지 않게 순환한다.
+  const query = buildConsultCardSearchQuery(sajuContext, question, compareSajuContext);
+  const existing = searchConsultCouncilCards(query, question);
+  const year = parseYearFortuneYear(question);
+  const temporal = year === null ? existing : existing.filter(card =>
+    [yearFortuneCardTitle(year), '해석·세운·올해 흐름', '심층·[6] 대운·세운'].includes(card.title.trim()));
+  const facts = filterCouncilCertifiedCards(searchGemma24SajuKnowledge(sajuContext));
+  for (let rank = 0; rank < 3; rank++) {
+    for (const [, titles] of topicLists) {
+      const title = titles[rank];
+      if (title) pushCouncilCard(out, seen, pack.cards.find(c => c.councilCertified && c.title.trim() === title));
+    }
+    if (rank === 0) {
+      if (isDayFortuneQuestion(question) || year !== null) pushCouncilCard(out, seen, temporal[0]);
+      pushCouncilCard(out, seen, facts[0]);
+    }
+  }
+  for (const card of temporal) pushCouncilCard(out, seen, card);
+  // 연도·일운 질문에서도 확정 명식과 일치하는 카드를 함께 참조한다.
+  for (const card of facts) pushCouncilCard(out, seen, card);
+  return out;
+}
+
 export function buildConsultCouncilKnowledgeResult(
   sajuContext: string,
   userMessage: string,
@@ -767,18 +811,16 @@ export function buildConsultCouncilKnowledgeResult(
     return { systemAppend: '', badge: 'none', cardCount: 0 };
   }
 
-  const query = buildConsultCardSearchQuery(sajuContext, userMessage, compareSajuContext);
-  const cards = searchConsultCouncilCards(query, userMessage);
+  const cards = searchConsultKnowledgeCards(sajuContext, userMessage, compareSajuContext);
 
   if (!cards.length) {
     return { systemAppend: '', badge: 'none', cardCount: 0 };
   }
 
   const hasCertified = cards.some((c) => c.councilCertified);
-  const systemAppend = formatGemma24KnowledgeBlock(cards, hasCertified);
+  const formatted = formatGemma24KnowledgeBlock(cards, hasCertified, 400);
   return {
-    systemAppend,
+    ...formatted,
     badge: hasCertified ? 'certified' : 'reviewed',
-    cardCount: cards.length,
   };
 }

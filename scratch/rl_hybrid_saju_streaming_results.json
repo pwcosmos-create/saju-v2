@@ -1,0 +1,15 @@
+{
+  "episodes": 1000000,
+  "elapsed_seconds": 5.98,
+  "zero_cost_rate_percent": 100.0,
+  "total_cost_krw": 0,
+  "availability_percent": 100.0,
+  "average_latency_ms": 7.11,
+  "routing_breakdown": {
+    "gemini_free_percent": 3.73,
+    "ondevice_streamer_percent": 3.23,
+    "local_cache_percent": 93.04
+  },
+  "q_states_count": 52,
+  "average_reward": 17.7263
+}

@@ -65,6 +65,7 @@ function postViaIframeImpl(path: string, body: unknown, timeoutMs = 90_000): Pro
     };
 
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== new URL(base).origin || event.source !== iframe.contentWindow) return;
       const data = event.data as { type?: string; payload?: BridgePayload };
       if (data?.type !== 'saju-bridge' || !data.payload) return;
       finish(data.payload);
@@ -87,11 +88,11 @@ function postViaIframe(path: string, body: unknown, timeoutMs = 90_000): Promise
 
 async function postJsonFetch(path: string, body: unknown): Promise<BridgePayload> {
   const base = getApiBase();
-  if (!base) throw new Error('API 주소가 설정되지 않았습니다.');
   const res = await fetch(`${base}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(90_000),
   });
   const ct = res.headers.get('content-type') ?? '';
   if (ct.includes('application/json')) {
@@ -99,7 +100,8 @@ async function postJsonFetch(path: string, body: unknown): Promise<BridgePayload
     if (!res.ok || json.error) {
       return { ok: false, error: json.error ?? `연결 실패 (${res.status})` };
     }
-    return { ok: true, content: json.content ?? '' };
+    if (typeof json.content !== 'string' || !json.content.trim()) return { ok: false, error: '답변이 비어 있습니다. 다시 시도해 주세요.' };
+    return { ok: true, content: json.content };
   }
   const text = await res.text();
   return { ok: false, error: text.slice(0, 200) || `연결 실패 (${res.status})` };

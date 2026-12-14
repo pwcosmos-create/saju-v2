@@ -74,7 +74,8 @@ fs.mkdirSync(path.dirname(localPath), { recursive: true });
 
 const scpArgs = ['-i', key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=no', `${host}:${remote}`, localPath];
 log('[cards] Syncing from server…');
-const r = spawnSync('scp', scpArgs, { stdio: quiet ? 'pipe' : 'inherit', shell: process.platform === 'win32' });
+// scp.exe를 직접 실행해 공백이 있는 Windows 경로도 하나의 인자로 전달한다.
+const r = spawnSync('scp', scpArgs, { stdio: quiet ? 'pipe' : 'inherit' });
 
 if (r.status !== 0) {
   bail(r.status ?? 1, '[cards] scp failed — using existing cards.live.json if present');

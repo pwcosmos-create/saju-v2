@@ -49,7 +49,7 @@ export default function PrivacyPage() {
 
       <section style={{ marginBottom: 32 }}>
         <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>4. 제3자 서비스 이용</h2>
-        <p>AI 풀이 생성을 위해 Google의 Gemini AI API를 사용합니다. 분석 요청 시 입력 내용이 Google 서버로 전송될 수 있으며, Google의 개인정보처리방침이 적용됩니다.</p>
+        <p>AI 풀이 생성에는 운영 환경에 설정된 AI 추론 서비스(EXAONE 우선, 미설정·장애 시 Gemini 또는 Groq 폴백)를 사용합니다. 분석 요청 시 사주 풀이에 필요한 입력 내용이 해당 추론 서비스 서버로 전송될 수 있으며, 각 제공자의 개인정보처리방침이 적용됩니다.</p>
       </section>
 
       <section style={{ marginBottom: 32 }}>

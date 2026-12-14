@@ -121,6 +121,10 @@ async function fixTossExportAssetPaths(outWeb) {
     html = html.replace(/\.\/_next\//g, '_next/');
     html = html.replace(/href="\.\.\/index\.html"/g, 'href="index.html"');
     html = html.replace(/data-saju-href="\.\.\/index\.html"/g, 'data-saju-href="index.html"');
+    // Static WebView에는 서버 라우팅이 없으므로 약관·개인정보 링크도 실제 HTML 파일로 바꾼다.
+    // base 태그가 이미 번들 루트를 가리키므로 ../를 다시 붙이지 않는다.
+    html = html.replace(/href="\/privacy\/?"/g, 'href="privacy/index.html"');
+    html = html.replace(/href="\/terms\/?"/g, 'href="terms/index.html"');
     html = html.replace(/href="\/(favicon|icon|apple-icon)/g, 'href="data:,');
     html = html.replace(/href="https:\/\/cdn\.jsdelivr\.net\/[^"]+"/g, 'href="data:," disabled="disabled"');
 
@@ -164,10 +168,11 @@ async function main() {
   let stashed = false;
   let exitCode = 0;
   try {
-    const nextDir = path.join(root, '.next');
     const tossNextDir = path.join(root, '.next-toss');
-    await fs.rm(nextDir, { recursive: true, force: true });
+    const outDir = path.join(root, 'out');
     await fs.rm(tossNextDir, { recursive: true, force: true });
+    // 이전 정적 산출물을 재사용하면 변경 코드가 .ait에 반영되지 않는다.
+    await fs.rm(outDir, { recursive: true, force: true });
 
     await moveDir(apiDir, stashDir);
     stashed = true;
